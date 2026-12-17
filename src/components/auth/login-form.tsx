@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { isAuthRetryableFetchError, type AuthError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/browser";
 import { Button } from "@/components/ui/button";
 import { FormError, Input, Label } from "@/components/ui/field";
@@ -10,9 +11,20 @@ import { CheckEmail } from "./check-email";
 import { GoogleButton, OrDivider } from "./google-button";
 import { PasswordInput } from "@/components/ui/password-input";
 
+function resetProblem(error: AuthError | null) {
+  if (!error) return "";
+  if (error.status === 429 || error.code === "over_email_send_rate_limit" || error.code === "over_request_rate_limit") {
+    return "Too many reset emails in a row. Please wait a minute, then try again.";
+  }
+  if (isAuthRetryableFetchError(error)) return "We couldn't reach the server. Check your connection and try again.";
+  return "";
+}
+
 export function LoginForm({ next, initialError, google = false }: { next: string; initialError?: string; google?: boolean }) {
   const router = useRouter();
-  const [mode, setMode] = useState<"password" | "magic" | "reset">("password");
+  // /login?mode=reset opens straight on the reset form, as linked from the password-changed email.
+  const startInReset = useSearchParams().get("mode") === "reset";
+  const [mode, setMode] = useState<"password" | "magic" | "reset">(startInReset ? "reset" : "password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState(initialError ?? "");
@@ -41,12 +53,27 @@ export function LoginForm({ next, initialError, google = false }: { next: string
       return;
     }
 
+    if (mode === "reset") {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        // The link signs them in, then lands on Settings to pick a new password.
+        redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent("/settings?reset=1")}`,
+      });
+      setBusy(false);
+      // Any other error still shows the sent screen, so the page never reveals who has an account.
+      const problem = resetProblem(error);
+      if (problem) {
+        setError(problem);
+        return;
+      }
+      setSent(true);
+      return;
+    }
+
     const { error } = await supabase.auth.signInWithOtp({
       email,
       options: {
         shouldCreateUser: false,
-        // A reset signs them in with the link, then lands on Settings to pick a new password.
-        emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(mode === "reset" ? "/settings?reset=1" : next)}`,
+        emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
       },
     });
     setBusy(false);

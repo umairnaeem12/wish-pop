@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { categoryOf, countryFlag } from "@/lib/config";
 import { formatUsd } from "@/lib/money";
 import type { WishStatus } from "@/lib/types";
 import { Poppy } from "@/components/poppy";
 import { ActionButton, CreditForm } from "@/components/admin/action-button";
+import { giftStatusOf } from "@/components/gifts/gift-status";
 import { ADMIN_TABS, AdminTabs, Panel, StatCard, StatusPill, Table, Td, shortDate, type AdminTab } from "@/components/admin/admin-ui";
 import { adjustCredits, hideWish, removeWish, restoreWish, setBanned } from "./actions";
 import { getStats, listPayments, listReportQueue, listUsers, listWishes, type AdminWish } from "./queries";
@@ -18,6 +20,7 @@ export default async function AdminPage(props: PageProps<"/admin">) {
   const viewer = await requireAdmin();
   const params = await props.searchParams;
   const tabParam = typeof params.tab === "string" ? params.tab : "overview";
+  if (tabParam === "gifts") redirect("/admin/gifts");
   const tab: AdminTab = ADMIN_TABS.some((t) => t.id === tabParam) ? (tabParam as AdminTab) : "overview";
   const stats = await getStats();
 
@@ -31,7 +34,7 @@ export default async function AdminPage(props: PageProps<"/admin">) {
         </div>
       </div>
 
-      <AdminTabs active={tab} openReports={stats.open_reports} />
+      <AdminTabs active={tab} openReports={stats.open_reports} disputedGifts={stats.gifts_disputed} />
 
       <div className="mt-6">
         {tab === "overview" ? <Overview stats={stats} /> : null}
@@ -47,17 +50,27 @@ export default async function AdminPage(props: PageProps<"/admin">) {
 }
 
 function Overview({ stats }: { stats: Awaited<ReturnType<typeof getStats>> }) {
-  const feesTotal = stats.fee_cents + stats.processing_cents;
   return (
-    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-      <StatCard label="Users" value={stats.users.toLocaleString()} hint={`${stats.payout_ready} payout-ready · ${stats.banned} banned`} color="var(--color-sky)" />
+    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <StatCard label="Users" value={stats.users.toLocaleString()} hint={`${stats.banned} banned`} color="var(--color-sky)" />
+      <StatCard label="Ready to receive" value={stats.payout_ready.toLocaleString()} hint="Users with a payment method" color="var(--color-cloud)" />
       <StatCard label="Live wishes" value={stats.live.toLocaleString()} hint={`${stats.hidden} hidden · ${stats.removed} removed`} color="var(--color-sunny)" />
-      <StatCard label="Granted wishes" value={stats.granted.toLocaleString()} hint={`${stats.paid_grants} paid gifts`} color="var(--color-mint)" />
+      <StatCard label="Granted wishes" value={stats.granted.toLocaleString()} hint="Fully confirmed by the wisher" color="var(--color-mint)" />
       <StatCard label="Open reports" value={stats.open_reports.toLocaleString()} hint="Waiting for review" color={stats.open_reports ? "var(--color-tangerine)" : "var(--color-paper)"} />
-      <StatCard label="Gift volume" value={formatUsd(stats.grant_volume_cents)} hint="Sent straight to wishers" color="var(--color-bubblegum)" />
-      <StatCard label="Fees collected" value={formatUsd(feesTotal)} hint={`${formatUsd(stats.fee_cents)} Wishpop 5% + ${formatUsd(stats.processing_cents)} processing`} color="var(--color-grape)" />
-      <StatCard label="Credit sales" value={formatUsd(stats.credit_revenue_cents)} hint={`${stats.credits_sold.toLocaleString()} credits sold`} color="var(--color-cloud)" />
-      <StatCard label="Wishpop revenue" value={formatUsd(stats.fee_cents + stats.credit_revenue_cents)} hint="5% fees + credit sales, before Stripe costs" color="var(--color-paper)" />
+      <StatCard label="Gifts received" value={stats.gifts_received.toLocaleString()} hint="Confirmed by wishers" color="var(--color-mint)" />
+      <StatCard label="Gift volume" value={formatUsd(stats.gift_volume_cents)} hint="Sent straight to wishers, never held by Wishpop" color="var(--color-bubblegum)" />
+      <StatCard label="Gifts pending" value={stats.gifts_pending.toLocaleString()} hint="Promised or sent, waiting for the wisher" color="var(--color-sky)" />
+      <StatCard
+        label="Disputed gifts"
+        value={
+          <Link href="/admin/gifts" className="hover:underline">
+            {stats.gifts_disputed.toLocaleString()}
+          </Link>
+        }
+        hint="Marked not received"
+        color={stats.gifts_disputed ? "var(--color-cherry)" : "var(--color-paper)"}
+      />
+      <StatCard label="Credit sales" value={formatUsd(stats.credit_revenue_cents)} hint={`${stats.credits_sold.toLocaleString()} credits sold, before Paddle fees`} color="var(--color-grape)" />
     </div>
   );
 }
@@ -203,7 +216,7 @@ async function Users({ search, selfId }: { search: string; selfId: string }) {
         </form>
       }
     >
-      <Table head={["User", "Country", "Credits", "Payouts", "Joined", "Actions"]} empty={users.length === 0}>
+      <Table head={["User", "Country", "Credits", "Payment methods", "Joined", "Actions"]} empty={users.length === 0}>
         {users.map((u) => (
           <tr key={u.id} className={u.is_banned ? "bg-cherry/10" : undefined}>
             <Td>
@@ -214,7 +227,7 @@ async function Users({ search, selfId }: { search: string; selfId: string }) {
             </Td>
             <Td>{u.country ? `${countryFlag(u.country)} ${u.country}` : "?"}</Td>
             <Td className="font-display text-lg font-bold">{u.credits}</Td>
-            <Td>{u.payouts_enabled ? "✅ Ready" : "Not set up"}</Td>
+            <Td>{u.payout_methods ? `✅ ${u.payout_methods}` : "None yet"}</Td>
             <Td className="whitespace-nowrap">{shortDate(u.created_at)}</Td>
             <Td>
               <div className="flex flex-wrap items-center gap-2">
@@ -238,7 +251,7 @@ async function Payments() {
   return (
     <div className="space-y-8">
       <Panel title="Latest gifts">
-        <Table head={["Wish", "From", "Gift", "Fee", "Processing", "Status", "Date"]} empty={grants.length === 0}>
+        <Table head={["Wish", "From", "Gift", "Reference", "Status", "Date"]} empty={grants.length === 0}>
           {grants.map((g) => (
             <tr key={g.id}>
               <Td>
@@ -249,23 +262,15 @@ async function Payments() {
                 ) : (
                   "Deleted wish"
                 )}
-                {g.stripe_payment_intent_id ? (
-                  <a
-                    href={`https://dashboard.stripe.com/payments/${g.stripe_payment_intent_id}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="block text-xs font-semibold text-ink-soft underline"
-                  >
-                    View in Stripe
-                  </a>
-                ) : null}
               </Td>
-              <Td>{g.anonymous ? "Anonymous" : (g.granter?.display_name ?? "Guest")}</Td>
-              <Td className="font-semibold">{formatUsd(g.amount_cents)}</Td>
-              <Td>{formatUsd(g.fee_cents)}</Td>
-              <Td>{formatUsd(g.processing_cents)}</Td>
               <Td>
-                <StatusPill status={g.status} />
+                {g.granter?.display_name ?? "Deleted user"}
+                {g.anonymous ? <span className="block text-xs font-semibold text-ink-soft">Anonymous on the wish</span> : null}
+              </Td>
+              <Td className="font-semibold">{formatUsd(g.amount_cents)}</Td>
+              <Td className="max-w-48 break-words">{g.reference ?? "None"}</Td>
+              <Td>
+                <StatusPill status={giftStatusOf(g)} />
               </Td>
               <Td className="whitespace-nowrap">{shortDate(g.created_at)}</Td>
             </tr>

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Avatar } from "@/components/avatar";
 import { safeNext } from "@/components/auth/safe-next";
 import { requireViewer } from "@/lib/auth";
+import { GiftEmailsSwitch } from "./gift-emails-switch";
 import { PasswordForm } from "./password-form";
 import { SettingsForm } from "./settings-form";
 
@@ -23,14 +24,13 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         </div>
       </header>
       <div className="sticker p-6 sm:p-8">
-        <SettingsForm
-          displayName={profile.display_name}
-          country={profile.country}
-          bio={profile.bio}
-          countryLocked={!!profile.stripe_account_id}
-          next={next}
-        />
+        <SettingsForm displayName={profile.display_name} country={profile.country} bio={profile.bio} next={next} />
       </div>
+      <section id="emails" className="sticker mt-8 scroll-mt-28 p-6 sm:p-8">
+        <h2 className="mb-1 text-2xl font-bold">Emails</h2>
+        <p className="mb-5 text-ink-soft">Account emails, like sign-in links and password resets, always arrive.</p>
+        <GiftEmailsSwitch enabled={profile.email_gift_notifications !== false} />
+      </section>
       <section id="password" className="sticker mt-8 scroll-mt-28 p-6 sm:p-8">
         <h2 className="mb-1 text-2xl font-bold">Password</h2>
         <p className="mb-5 text-ink-soft">Set a password to log in without waiting for an email link.</p>

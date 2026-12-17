@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/browser";
-import { canReceivePayouts, countryName } from "@/lib/config";
 import { Button } from "@/components/ui/button";
 import { FormError, Input, Label } from "@/components/ui/field";
 import { CheckEmail } from "./check-email";
@@ -58,8 +57,6 @@ export function SignupForm({ next, google = false }: { next: string; google?: bo
 
   if (sent) return <CheckEmail email={email} what="a confirmation link" />;
 
-  const supported = country ? canReceivePayouts(country) : true;
-
   return (
     <div>
       {google ? (
@@ -95,11 +92,6 @@ export function SignupForm({ next, google = false }: { next: string; google?: bo
         <div>
           <Label htmlFor="country">Country</Label>
           <CountryPicker id="country" required value={country} onChange={setCountry} />
-          {!supported ? (
-            <p className="mt-2 rounded-2xl border-2 border-ink bg-sky/20 px-3 py-2 text-sm font-semibold">
-              🌍 Posting wishes is not open in {countryName(country)} yet, but you can join and grant wishes today. We will let you know when posting opens there.
-            </p>
-          ) : null}
         </div>
         <FormError>{error}</FormError>
         <Button type="submit" className="w-full" size="lg" disabled={busy}>

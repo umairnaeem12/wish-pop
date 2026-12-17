@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 export const ADMIN_TABS = [
   { id: "overview", label: "📊 Overview" },
   { id: "reports", label: "🚩 Reports" },
+  { id: "gifts", label: "🎁 Gifts" },
   { id: "wishes", label: "✨ Wishes" },
   { id: "users", label: "🙋 Users" },
   { id: "payments", label: "💸 Payments" },
@@ -12,14 +13,17 @@ export const ADMIN_TABS = [
 
 export type AdminTab = (typeof ADMIN_TABS)[number]["id"];
 
-export function AdminTabs({ active, openReports }: { active: AdminTab; openReports: number }) {
+// Gifts has its own page so the notification link /admin/gifts lands straight on it.
+const tabHref = (id: AdminTab) => (id === "gifts" ? "/admin/gifts" : `/admin?tab=${id}`);
+
+export function AdminTabs({ active, openReports, disputedGifts = 0 }: { active: AdminTab; openReports: number; disputedGifts?: number }) {
   return (
     <nav aria-label="Admin sections" className="-mx-4 overflow-x-auto px-4 pb-2">
       <ul className="flex min-w-max gap-2">
         {ADMIN_TABS.map((tab) => (
           <li key={tab.id}>
             <Link
-              href={`/admin?tab=${tab.id}`}
+              href={tabHref(tab.id)}
               aria-current={active === tab.id ? "page" : undefined}
               className={clsx(
                 "inline-flex items-center gap-2 rounded-full border-3 border-ink px-4 py-2 font-display font-semibold transition",
@@ -29,6 +33,9 @@ export function AdminTabs({ active, openReports }: { active: AdminTab; openRepor
               {tab.label}
               {tab.id === "reports" && openReports > 0 ? (
                 <span className="rounded-full border-2 border-ink bg-cherry px-2 text-xs font-extrabold text-paper">{openReports}</span>
+              ) : null}
+              {tab.id === "gifts" && disputedGifts > 0 ? (
+                <span className="rounded-full border-2 border-ink bg-cherry px-2 text-xs font-extrabold text-paper">{disputedGifts}</span>
               ) : null}
             </Link>
           </li>
@@ -93,6 +100,12 @@ const STATUS_COLORS: Record<string, string> = {
   paid: "var(--color-mint)",
   pending: "var(--color-sunny)",
   failed: "var(--color-cherry)",
+  pledged: "var(--color-sunny)",
+  sent: "var(--color-sky)",
+  received: "var(--color-mint)",
+  not_received: "var(--color-tangerine)",
+  expired: "var(--color-cloud)",
+  cancelled: "var(--color-cloud)",
 };
 
 export function StatusPill({ status }: { status: string }) {
@@ -101,7 +114,7 @@ export function StatusPill({ status }: { status: string }) {
       className="inline-block rounded-full border-2 border-ink px-2.5 py-0.5 text-xs font-extrabold uppercase"
       style={{ backgroundColor: STATUS_COLORS[status] ?? "var(--color-cloud)" }}
     >
-      {status}
+      {status.replace(/_/g, " ")}
     </span>
   );
 }

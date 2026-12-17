@@ -11,12 +11,19 @@ export default defineConfig({
   workers: 4,
   retries: 0,
   reporter: [["list"]],
+  // Creates real test users in Supabase and deletes them when the run ends.
+  globalSetup: "./e2e/global-setup.ts",
   use: {
     baseURL: "http://localhost:3000",
     trace: "retain-on-failure",
   },
   projects: [
-    { name: "mobile", use: { browserName: "chromium", viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true } },
+    {
+      name: "mobile",
+      use: { browserName: "chromium", viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true },
+      // The signed-in money flow runs once, on desktop.
+      testIgnore: "**/flow.e2e.ts",
+    },
     { name: "desktop", use: { browserName: "chromium", viewport: { width: 1280, height: 800 } } },
   ],
 });

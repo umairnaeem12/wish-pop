@@ -8,27 +8,37 @@ export const BENIGN_CONSOLE: RegExp[] = [
   /webpack-hmr|turbopack-hmr|_next\/webpack-hmr/,
   // Prefetches cancelled by navigation.
   /net::ERR_ABORTED/,
+  // React dev-only Performance track glitch when a server component calls notFound(); flaky, never in production.
+  /Failed to execute 'measure' on 'Performance': .* cannot have a negative time stamp/,
 ];
 
 type Fixtures = { consoleErrors: string[] };
 
+// Collects console errors and page crashes for any page, including ones a test opens itself.
+export function trackConsole(page: Page) {
+  const errors: string[] = [];
+  // Chrome logs the 404 document itself as a resource error; that one is expected.
+  const notFoundDocs = new Set<string>();
+  page.on("response", (res) => {
+    if (res.request().isNavigationRequest() && res.status() === 404) notFoundDocs.add(res.url());
+  });
+  page.on("console", (msg) => {
+    if (msg.type() !== "error") return;
+    const text = msg.text();
+    if (BENIGN_CONSOLE.some((re) => re.test(text))) return;
+    if (text.includes("status of 404") && notFoundDocs.has(msg.location().url)) return;
+    errors.push(`console: ${text}`);
+  });
+  page.on("pageerror", (err) => {
+    if (!BENIGN_CONSOLE.some((re) => re.test(err.message))) errors.push(`pageerror: ${err.message}`);
+  });
+  return errors;
+}
+
 export const test = base.extend<Fixtures>({
   consoleErrors: [
     async ({ page }, use, testInfo) => {
-      const errors: string[] = [];
-      // Chrome logs the 404 document itself as a resource error; that one is expected.
-      const notFoundDocs = new Set<string>();
-      page.on("response", (res) => {
-        if (res.request().isNavigationRequest() && res.status() === 404) notFoundDocs.add(res.url());
-      });
-      page.on("console", (msg) => {
-        if (msg.type() !== "error") return;
-        const text = msg.text();
-        if (BENIGN_CONSOLE.some((re) => re.test(text))) return;
-        if (text.includes("status of 404") && notFoundDocs.has(msg.location().url)) return;
-        errors.push(`console: ${text}`);
-      });
-      page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
+      const errors = trackConsole(page);
       await use(errors);
       if (testInfo.status === testInfo.expectedStatus && errors.length > 0) {
         throw new Error(`Console errors on ${page.url()}:\n${errors.join("\n")}`);
@@ -92,3 +102,12 @@ export async function scrollThrough(page: Page) {
 }
 
 export const isMobile = (name: string) => name === "mobile";
+
+// Signs in through the real /login form and waits for the redirect.
+export async function login(page: Page, user: { email: string; password: string }, next = "/dashboard") {
+  await page.goto(`/login?next=${encodeURIComponent(next)}`);
+  await page.getByLabel("Email").fill(user.email);
+  await page.locator("#password").fill(user.password);
+  await page.getByRole("button", { name: "Log in 🎈" }).click();
+  await expect(page).not.toHaveURL(/\/login/, { timeout: 20_000 });
+}

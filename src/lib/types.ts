@@ -1,4 +1,4 @@
-import type { CategoryId } from "./config";
+import type { CategoryId, PayoutKind } from "./config";
 
 export type WishStatus = "live" | "granted" | "hidden" | "removed";
 
@@ -8,15 +8,14 @@ export type PublicProfile = {
   avatar_url: string | null;
   bio: string | null;
   country: string | null;
-  payouts_enabled: boolean;
   created_at: string;
 };
 
 export type Profile = PublicProfile & {
   credits: number;
-  stripe_account_id: string | null;
   is_admin: boolean;
   is_banned: boolean;
+  email_gift_notifications: boolean;
 };
 
 export type Wish = {
@@ -38,7 +37,7 @@ export type Wish = {
   thank_you_at: string | null;
   granted_at: string | null;
   created_at: string;
-  owner?: Pick<PublicProfile, "display_name" | "avatar_url" | "payouts_enabled"> | null;
+  owner?: Pick<PublicProfile, "display_name" | "avatar_url"> | null;
 };
 
 export type Supporter = {
@@ -46,7 +45,7 @@ export type Supporter = {
   wish_id: string;
   amount_cents: number;
   message: string | null;
-  paid_at: string | null;
+  received_at: string | null;
   display_name: string | null;
   avatar_url: string | null;
 };
@@ -65,4 +64,32 @@ export type Viewer = {
   email: string | null;
   profile: Profile;
   unreadNotifications: number;
+};
+
+export type PayoutMethod = {
+  id: string;
+  user_id: string;
+  kind: PayoutKind;
+  label: string;
+  details: string;
+  created_at: string;
+};
+
+export type GiftStatus = "pledged" | "sent" | "received" | "not_received" | "expired" | "cancelled";
+
+// A row of public.grants. A "pledged" row past expires_at is treated as expired everywhere.
+export type Gift = {
+  id: string;
+  wish_id: string;
+  granter_id: string | null;
+  amount_cents: number;
+  anonymous: boolean;
+  message: string | null;
+  status: GiftStatus;
+  reference: string | null;
+  expires_at: string;
+  created_at: string;
+  sent_at: string | null;
+  received_at: string | null;
+  resolved_at: string | null;
 };

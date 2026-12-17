@@ -2,11 +2,11 @@
 
 Post a wish. Pop a wish.
 
-Wishpop is an international wish-granting platform. People who need a hand ("wishers") post a wish with their story and the amount it costs. People who can give ("granters") pay for it in full or in part. The gift goes straight to the wisher's own Stripe payout account, and Wishpop keeps a 5% platform fee.
+Wishpop is an international wish-granting platform. People who need a hand ("wishers") post a wish with their story and the amount it costs. People who can give ("granters") pledge all or part of it and send the money straight to the wisher through one of the wisher's own payout methods (PayPal, Wise, Payoneer, bank transfer, JazzCash, Easypaisa, UPI, mobile money and more). Wishpop never holds gift money and takes no fee on gifts.
 
-Posting a wish costs one credit. New users get one free credit, and packs start at $1 for 3 wishes.
+Posting a wish costs one credit. New users get one free credit, and packs start at $3 for 10 wishes. Credit packs are sold through Paddle, which acts as reseller and Merchant of Record.
 
-The full product spec is in [specs/001-wishpop-mvp/spec.md](specs/001-wishpop-mvp/spec.md). Step-by-step setup for Supabase, Stripe and Vercel is in [docs/SETUP.md](docs/SETUP.md).
+The full product spec is in [specs/001-wishpop-mvp/spec.md](specs/001-wishpop-mvp/spec.md). Step-by-step setup for Supabase, Paddle and Vercel is in [docs/SETUP.md](docs/SETUP.md). The earlier Stripe Connect version is kept at the git tag `stripe-connect-baseline`.
 
 ## Stack
 
@@ -16,7 +16,8 @@ The full product spec is in [specs/001-wishpop-mvp/spec.md](specs/001-wishpop-mv
 | Styling | Tailwind CSS 4, custom cartoon design tokens in `src/app/globals.css` |
 | Animation | Motion (`motion/react`) and canvas-confetti |
 | Database, auth, storage | Supabase (Postgres with RLS, Auth, Storage) |
-| Payments | Stripe Checkout (embedded) and Stripe Connect |
+| Credit payments | Paddle Billing: overlay checkout with Paddle.js, server calls with `@paddle/paddle-node-sdk` |
+| Email | Resend (API for Wishpop emails, SMTP for Supabase auth emails), templates built with React Email |
 | Hosting | Vercel |
 | Tests | Vitest for unit tests, PGlite for database tests |
 
@@ -24,12 +25,17 @@ The full product spec is in [specs/001-wishpop-mvp/spec.md](specs/001-wishpop-mv
 
 | Flow | Who pays | Where it goes |
 |---|---|---|
-| Credit pack | Wisher pays $1, $3 or $5 | Wishpop's Stripe balance |
-| Grant | Granter pays gift + 5% fee + processing | Gift goes to the wisher's connected account; fee and processing stay with Wishpop |
+| Credit pack | Wisher pays $1, $3 or $5 through Paddle checkout | Paddle collects it, handles sales tax and VAT, and pays Wishpop out |
+| Gift | Granter sends any amount in any currency | Straight to the wisher's own account, outside Wishpop |
 
-A $50 gift charges the granter $54.38: $50.00 for the wisher, $2.50 Wishpop fee, and $1.88 processing that covers Stripe's card cost. The wisher always receives the full $50.
+How a credit purchase is confirmed:
 
-Credits and grants are confirmed by the Stripe webhook and again when the payer returns to the site. Both paths call the same database functions, which only change a pending row once, so nothing is ever credited twice.
+1. `POST /api/checkout/credits` prices the pack on the server, creates a Paddle transaction, and records a pending purchase keyed on the transaction id.
+2. The browser opens the Paddle overlay with that transaction id.
+3. When Paddle.js reports `checkout.completed`, the browser calls `POST /api/checkout/credits/confirm`, which reads the transaction back from Paddle and credits the pack.
+4. Paddle also sends `transaction.paid` and `transaction.completed` to `POST /api/paddle/webhook`, which runs the same check.
+
+Both paths call one database function that only flips a pending purchase once, so a pack is never credited twice. The browser alone can never add credits.
 
 ## Run it locally
 
@@ -40,28 +46,41 @@ npm run dev
 
 Open http://localhost:3000. Without any keys the app runs in **demo mode** with sample wishes so you can review the design. To go live, follow [docs/SETUP.md](docs/SETUP.md) and add the environment variables below.
 
-To receive Stripe webhooks locally, install the Stripe CLI and run:
-
-```bash
-stripe listen --forward-to localhost:3000/api/stripe/webhook --forward-connect-to localhost:3000/api/stripe/webhook
-```
-
-Use the `whsec_...` secret it prints as both `STRIPE_WEBHOOK_SECRET` and `STRIPE_CONNECT_WEBHOOK_SECRET` while developing.
+On localhost the confirm endpoint credits purchases without the webhook. To test the webhook too, expose your dev server with a tunnel and point a Paddle sandbox notification destination at it (see [docs/SETUP.md](docs/SETUP.md), Part 2).
 
 ## Environment variables
 
-Set these in a local env file for development (Next.js reads `.env.local`) and in Vercel for deployments. Never commit secret values.
+Set these in `.env.local` for development and in Vercel for deployments. Never commit secret values. The header shows a red setup banner naming any variable that looks wrong (it never prints the value).
+
+```bash
+NEXT_PUBLIC_SUPABASE_URL=https://abcdefghijklmnopqrst.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+SUPABASE_SECRET_KEY=sb_secret_...
+NEXT_PUBLIC_PADDLE_CLIENT_TOKEN=test_...
+PADDLE_API_KEY=pdl_sdbx_apikey_...
+PADDLE_WEBHOOK_SECRET=pdl_ntfset_...
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
+NEXT_PUBLIC_SUPPORT_EMAIL=help@example.com
+RESEND_API_KEY=re_...
+EMAIL_FROM=Wishpop <hello@your-domain.com>
+```
 
 | Name | Where to find it | Public? |
 |---|---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase > Project Settings > API > Project URL | yes |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase > Project Settings > API Keys > Publishable key (`sb_publishable_...`) or the legacy `anon` key | yes |
 | `SUPABASE_SECRET_KEY` | Supabase > Project Settings > API Keys > Secret key (`sb_secret_...`) or the legacy `service_role` key | **no** |
-| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Stripe > Developers > API keys > Publishable key (`pk_test_...` / `pk_live_...`) | yes |
-| `STRIPE_SECRET_KEY` | Stripe > Developers > API keys > Secret key (`sk_test_...` / `sk_live_...`) | **no** |
-| `STRIPE_WEBHOOK_SECRET` | Signing secret of the "Your account" webhook endpoint (`whsec_...`) | **no** |
-| `STRIPE_CONNECT_WEBHOOK_SECRET` | Signing secret of the "Connected accounts" webhook endpoint (`whsec_...`) | **no** |
-| `NEXT_PUBLIC_SITE_URL` | Your public URL, for example `https://wishpop.com`. Used in Stripe return links | yes |
+| `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` | Paddle > Developer tools > Authentication > Client-side tokens (`test_...` in sandbox, `live_...` in live) | yes |
+| `PADDLE_API_KEY` | Paddle > Developer tools > Authentication > API keys (`pdl_sdbx_apikey_...` in sandbox, `pdl_live_apikey_...` in live) | **no** |
+| `PADDLE_WEBHOOK_SECRET` | Secret key of your notification destination in Paddle (`pdl_ntfset_...`) | **no** |
+| `NEXT_PUBLIC_SITE_URL` | Your public URL, for example `https://wishpop.com` | yes |
+| `NEXT_PUBLIC_SUPPORT_EMAIL` | The address shown on legal pages, the footer and every email | yes |
+| `RESEND_API_KEY` | Resend > API Keys, with Sending access (`re_...`). Leave empty locally to print emails to the console | **no** |
+| `EMAIL_FROM` | The sender, a name and an address on your verified Resend domain, for example `Wishpop <hello@your-domain.com>` | yes |
+
+The client token and API key must come from the same Paddle environment. Sandbox or live is picked from their prefixes, so there is no separate setting.
+
+Email needs both `RESEND_API_KEY` and `EMAIL_FROM`. Without them every Wishpop email (password changed, gift updates) is printed to the server console instead, and the setup banner only asks for them once live Paddle keys are in or one of the two is set. Supabase's own auth emails go through Resend SMTP, set up in the Supabase dashboard (see [docs/SETUP.md](docs/SETUP.md), Part 6).
 
 ## Scripts
 
@@ -72,8 +91,9 @@ Set these in a local env file for development (Next.js reads `.env.local`) and i
 | `npm run start` | Serve the production build |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript, no output |
-| `npm run test` | Unit tests (fees, payout countries, formatting) |
-| `npm run test:db` | Runs the migration on an in-memory Postgres and checks credits, grants, reports and permissions |
+| `npm run test` | Unit tests |
+| `npm run test:db` | Runs the migrations on an in-memory Postgres and checks credits, gifts, reports and permissions |
+| `npm run email:export` | Renders the account email templates to `supabase/templates/*.html` for pasting into Supabase |
 | `npm run test:e2e` | Playwright browser tests on phone and desktop sizes (start `npm run dev` first) |
 
 ## Project structure
@@ -83,34 +103,27 @@ src/
   app/
     page.tsx                  Landing page
     explore/                  Browse and filter wishes
-    wish/[id]/                Wish detail, grant panel, report, thank-you note
+    wish/[id]/                Wish detail, gift pledges, report, thank-you note
     wishes/new/               Post a wish (spends 1 credit)
-    credits/                  Credit packs and purchase result
-    payouts/                  Stripe Connect onboarding for wishers
+    credits/                  Credit packs and the Paddle overlay checkout
+    payouts/                  Tell granters where to send gifts (the wisher's payment methods)
     dashboard/                The user's wishes, gifts, credits and notifications
     settings/                 Name, country, bio
-    admin/                    Admin panel: overview, reports, wishes, users, payments
+    admin/                    Admin panel: overview, reports, wishes, users, gifts
     login/ signup/ auth/      Supabase auth pages and callbacks
-    api/checkout/credits      Creates an embedded Checkout session for a credit pack
-    api/checkout/grant        Creates an embedded Checkout session for a gift (destination charge + 5% fee)
-    api/connect/              Connect onboarding and Express dashboard links
-    api/stripe/webhook        Stripe webhook receiver (idempotent)
+    api/checkout/credits      Creates a Paddle transaction for a credit pack
+    api/checkout/credits/confirm  Reads a transaction back from Paddle and credits it
+    api/paddle/webhook        Paddle notification receiver (signed, idempotent)
   components/                 Cartoon UI, Poppy the mascot, feature components
   lib/
-    config.ts                 Credit packs, fee rate, categories, payout countries
-    money.ts                  Fee and processing math
-    fulfil.ts                 Shared payment confirmation used by the webhook and return pages
+    config.ts                 Credit packs, payout kinds, categories
+    credit-fulfil.ts          Shared credit fulfilment used by the confirm endpoint and the webhook
+    paddle-service.ts         The one Paddle client, webhook verification, error hints
+    env.ts                    Environment variables and the setup checks
     supabase/                 Browser, server and admin clients
-    stripe-service.ts         The one Stripe client
   proxy.ts                    Refreshes the Supabase session and guards private pages
 supabase/migrations/          Database schema, RLS policies and functions
 scripts/test-db.mjs           Database tests
 specs/001-wishpop-mvp/        Spec, plan and task list
 docs/SETUP.md                 Setup and launch checklist
 ```
-
-## Payout countries
-
-Wishers can receive payouts at launch in: United States, Canada, United Kingdom, Switzerland, Austria, Belgium, Bulgaria, Croatia, Cyprus, Czech Republic, Denmark, Estonia, Finland, France, Germany, Greece, Hungary, Iceland, Ireland, Italy, Latvia, Liechtenstein, Lithuania, Luxembourg, Malta, Netherlands, Norway, Poland, Portugal, Romania, Slovakia, Slovenia, Spain and Sweden.
-
-Granters can pay from anywhere. To open payouts in another country, confirm with Stripe that your platform can pay connected accounts there, then add its two-letter code to `PAYOUT_COUNTRIES` in `src/lib/config.ts`.

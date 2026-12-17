@@ -1,6 +1,6 @@
 # Wishpop setup and launch guide
 
-Steps marked **[HUMAN]** need you in a dashboard. Everything else is already in the code. Do the whole guide in **test mode** first, then repeat the Stripe parts in live mode before launch.
+Steps marked **[HUMAN]** need you in a dashboard. Everything else is already in the code. Do the whole guide with a Paddle **sandbox** account first, then repeat the Paddle parts in your live account before launch.
 
 Dashboards move menus around from time to time. If a menu name below has changed, search the dashboard for the setting's name.
 
@@ -11,10 +11,10 @@ Dashboards move menus around from time to time. If a menu name below has changed
 1. **[HUMAN] Create a project** at https://supabase.com/dashboard. Pick the region closest to most of your users. Save the database password somewhere safe.
 
 2. **[HUMAN] Run the migration.** Pick one:
-   - **SQL editor:** open **SQL Editor > New query**, paste all of `supabase/migrations/0001_init.sql`, and click **Run**. It should finish with "Success. No rows returned".
+   - **SQL editor:** open **SQL Editor > New query**, paste all of `supabase/migrations/0001_init.sql`, and click **Run**. It should finish with "Success. No rows returned". Then do the same with `supabase/migrations/0002_direct_gifts_paddle.sql`, then `supabase/migrations/0003_gift_safety.sql`, then `supabase/migrations/0004_clearer_credit_notice.sql`, then `supabase/migrations/0005_email_delivery.sql`, then `supabase/migrations/0006_more_payment_methods.sql`. Run them in that order: each one builds on the one before.
    - **Supabase CLI:** `npx supabase login`, `npx supabase link --project-ref <your-project-ref>`, then `npx supabase db push`.
 
-   This creates the tables, security rules, money functions and the `wish-images` storage bucket.
+   This creates the tables, security rules, credit and gift functions and the `wish-images` storage bucket.
 
 3. **[HUMAN] Copy the keys** from **Project Settings > API Keys**:
    - Project URL into `NEXT_PUBLIC_SUPABASE_URL`
@@ -30,7 +30,7 @@ Dashboards move menus around from time to time. If a menu name below has changed
      - `https://<your-domain>/auth/confirm`
      - `https://*-<your-vercel-team>.vercel.app/auth/callback` (for Vercel preview deployments)
 
-5. **[HUMAN] Email settings** in **Authentication > Sign In / Providers > Email**: keep **Confirm email** on. For real launch, set up a custom SMTP sender under **Authentication > Emails > SMTP Settings**. The built-in sender is rate limited and only meant for testing.
+5. **[HUMAN] Email settings** in **Authentication > Sign In / Providers > Email**: keep **Confirm email** on. Supabase's built-in sender is fine for a first test. Before real users sign up, send through Resend with the Wishpop email design: see Part 6.
 
 6. **[HUMAN] Google sign-in (optional but recommended):**
    1. In Google Cloud Console, create an OAuth client of type **Web application**.
@@ -49,47 +49,46 @@ Dashboards move menus around from time to time. If a menu name below has changed
 
 ---
 
-## Part 2: Stripe
+## Part 2: Paddle (credit packs)
 
-1. **[HUMAN] Create a Stripe account** at https://dashboard.stripe.com and stay in **test mode** (the toggle at the top). Test and live mode have completely separate keys, webhooks and settings, so everything here is done once per mode.
+Paddle sells the credit packs as Merchant of Record: it charges the buyer, handles sales tax and VAT, and pays you out. Gifts never touch Paddle. Paddle onboards sellers based in Pakistan.
 
-2. **[HUMAN] Copy the API keys** from **Developers > API keys**:
-   - Publishable key into `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`
-   - Secret key into `STRIPE_SECRET_KEY`
+1. **[HUMAN] Create a sandbox account** at https://sandbox-vendors.paddle.com/signup. Sandbox is a separate account with its own keys, settings and notification destinations, and it never moves real money. Everything in this part is done once in sandbox and again in live.
 
-3. **[HUMAN] Turn on Connect.** Go to **Connect > Get started**, choose **Platform or marketplace**, and complete the platform profile. Wishpop creates connected accounts through the API with these settings, so you don't need to choose an account type in the dashboard:
-   - Stripe handles identity checks and onboarding (Stripe-hosted onboarding)
-   - The wisher gets the lightweight Express dashboard
-   - Wishpop pays Stripe fees and is responsible for refunds and chargebacks
+2. **[HUMAN] Create an API key** in **Paddle > Developer tools > Authentication > API keys**:
+   - Give it the **transaction.write** permission (write includes read). Wishpop only creates and reads transactions.
+   - Paste it into `PADDLE_API_KEY`. Sandbox keys start `pdl_sdbx_apikey_`, live keys start `pdl_live_apikey_`. Keys from before May 2025 without that prefix will not work: create a new one.
 
-4. **[HUMAN] Connect branding** in **Settings > Connect > Branding**: add the Wishpop name, icon and brand colour (`#FFD23F`). Stripe shows these on the onboarding screens wishers see. Onboarding links fail until branding is set.
+3. **[HUMAN] Create a client-side token** on the same page, under **Client-side tokens**. Paste it into `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN`. Sandbox tokens start `test_`, live tokens start `live_`. This one is safe to publish; the API key is not, so never swap them.
 
-5. **[HUMAN] Onboarding countries** in **Settings > Connect > Onboarding options > Countries**: allow the launch payout countries listed at the end of this guide.
+4. **[HUMAN] Set the default payment link** in **Paddle > Checkout > Checkout settings > Default payment link** (sandbox: https://sandbox-vendors.paddle.com/checkout-settings).
+   - Sandbox: `http://localhost:3000/credits` works.
+   - Live: `https://<your-domain>/credits`. The domain must first be approved by Paddle (website approval in the dashboard), and live checkout fails until it is.
+   - Without this link Paddle refuses to create transactions. The server log then says `transaction_default_checkout_url_not_set` with a line telling you to set it.
 
-6. **[HUMAN] Payment methods** in **Settings > Payments > Payment methods** (the platform's own configuration, because Wishpop is the merchant on every charge):
-   - On: **Cards, Apple Pay, Google Pay, Link**
-   - Recommended local methods: **iDEAL** (Netherlands), **Bancontact** (Belgium), **BLIK** (Poland), **EPS** (Austria), **Klarna**, **Revolut Pay**, **Amazon Pay**, **Cash App Pay** (US)
-   - Checkout shows each payer only the methods that work in their country, so turning on more never adds clutter.
-   - Bank debits (SEPA, ACH) take days to settle. Wishpop waits for Stripe's "payment succeeded" event before counting them.
+5. **[HUMAN] Add a notification destination** in **Paddle > Developer tools > Notifications** (some dashboards show it under **Events > Notifications**), then **New destination**:
+   - Type: **URL (webhook)**
+   - URL: `https://<your-domain>/api/paddle/webhook`
+   - Usage type: platform events (add simulation too if you want to use Paddle's webhook simulator)
+   - Events: tick exactly these five:
+     - `transaction.completed`, `transaction.paid` and `transaction.canceled` add credits after a purchase, or close a cancelled one
+     - `adjustment.created` and `adjustment.updated` take credits back after a refund or chargeback. Without them a refunded buyer keeps the credits.
+   - Save, open the destination again, and copy its **secret key** (`pdl_ntfset_...`) into `PADDLE_WEBHOOK_SECRET`.
 
-7. **[HUMAN] Register your domain for wallets** in **Settings > Payments > Payment method domains**: add your production domain (and `www.` if used). Apple Pay won't show up on a domain until it is registered.
+6. **Webhooks on localhost.** Paddle cannot reach `localhost`, and you do not need it to: after checkout the browser calls `/api/checkout/credits/confirm`, which reads the transaction from Paddle and adds the credits. The webhook is the backstop for buyers who close the tab before that call finishes. To test the webhook locally, run a tunnel and use its URL as the destination:
 
-8. **[HUMAN] Create two webhook endpoints** in **Developers > Webhooks > Add endpoint**. Both point to the same URL: `https://<your-domain>/api/stripe/webhook`.
+   ```bash
+   # Cloudflare (no account needed for a quick tunnel)
+   cloudflared tunnel --url http://localhost:3000
+   # or ngrok
+   ngrok http 3000
+   ```
 
-   **Endpoint A: "Your account" events.** Tick exactly these:
-   - `checkout.session.completed`
-   - `checkout.session.async_payment_succeeded`
-   - `checkout.session.async_payment_failed`
-   - `checkout.session.expired`
+   Set the destination URL to `https://<tunnel-host>/api/paddle/webhook`. The tunnel host changes every run with quick tunnels, so update the destination each time.
 
-   Reveal its signing secret and paste it into `STRIPE_WEBHOOK_SECRET`.
+7. **[HUMAN] Check Paddle's rules before going live.** Paddle reviews your website and must approve it before live payments, and it publishes an acceptable use policy (https://www.paddle.com/help/start/intro-to-paddle/what-am-i-not-allowed-to-sell-on-paddle). That policy excludes donations and crowdfunding, marketplaces, money transfer services and "virtual currency or stored value" such as store credit. Wishpop sells posting credits (a fee to publish a wish) and keeps gifts outside Paddle, but describe this plainly in your application and confirm with Paddle that the credit packs are acceptable before you rely on them.
 
-   **Endpoint B: "Connected accounts" events.** Choose events from connected accounts and tick:
-   - `account.updated`
-
-   Reveal its signing secret and paste it into `STRIPE_CONNECT_WEBHOOK_SECRET`.
-
-9. **[HUMAN] Receipts and tax:** decide whether Stripe emails receipts (**Settings > Customer emails**). Wishpop gifts are personal gifts, not donations to a charity, so do not describe them as tax-deductible. Ask an accountant whether your company must collect tax on the 5% fee or on credit packs where you operate.
+8. **Tax and receipts.** Paddle emails the buyer a receipt and handles tax on credit packs. Gifts between users are personal gifts, not donations to a charity, so never describe them as tax-deductible.
 
 ---
 
@@ -97,34 +96,40 @@ Dashboards move menus around from time to time. If a menu name below has changed
 
 1. **[HUMAN] Push the project to GitHub** (a private repository is fine).
 2. **[HUMAN] Import it** at https://vercel.com/new. Vercel detects Next.js automatically; keep the default build settings.
-3. **[HUMAN] Add all eight environment variables** from the README under **Settings > Environment Variables** for Production (and Preview if you want previews to work). Set `NEXT_PUBLIC_SITE_URL` to your production URL.
+3. **[HUMAN] Add the environment variables** from the README under **Settings > Environment Variables** for Production (and Preview if you want previews to work). Set `NEXT_PUBLIC_SITE_URL` to your production URL.
 4. **[HUMAN] Deploy.** Then add your custom domain under **Settings > Domains**.
 5. **[HUMAN] Point everything at the real domain:**
    - Supabase **Site URL** becomes `https://<your-domain>`
-   - Both Stripe webhook endpoints use `https://<your-domain>/api/stripe/webhook`
-   - Stripe payment method domain is registered for `<your-domain>`
+   - The Paddle notification destination uses `https://<your-domain>/api/paddle/webhook`
+   - The Paddle default payment link is `https://<your-domain>/credits`
 6. Redeploy once after changing `NEXT_PUBLIC_*` variables, because they are baked into the build.
 
 ---
 
-## Part 4: Test everything (test mode)
+## Part 4: Test everything (sandbox)
 
-Use card `4242 4242 4242 4242`, any future expiry date, any CVC and any postcode.
+Paddle sandbox test card: `4242 4242 4242 4242`, any cardholder name, any future expiry date and any 3-digit CVC. The declined test card is `4000 0000 0000 0002`.
 
 - [ ] Sign up with email. Confirm the email. The header shows **1 credit**.
 - [ ] Sign in with Google (if turned on).
-- [ ] Go to **Payouts** and finish Stripe onboarding with test data. Use `000-000` as the SMS code and the test bank details Stripe suggests. Back on Wishpop, payouts show as ready.
+- [ ] Go to **Tell granters where to send gifts** and add a payment method.
 - [ ] Post a wish. Credits drop to 0 and the wish appears on **Explore**.
-- [ ] Buy the **Popular** pack. The header shows 10 credits. In Stripe **Developers > Webhooks > Endpoint A > Event deliveries**, the event shows `200`.
-- [ ] In a private window (as a guest) or with a second account, grant $10 to the wish. Checkout shows $10.00 + $0.50 fee + processing. After paying, confetti plays and the wish shows the new total.
-- [ ] In Stripe, open the payment: the connected account received the full gift and the application fee is the fee + processing.
-- [ ] Grant the rest of the wish. It flips to **Popped!** and the wisher gets a notification.
+- [ ] On **Credits**, buy the **Popular** pack. The Paddle overlay opens with your email filled in. After paying, the overlay closes, confetti plays and the header shows 10 credits.
+- [ ] In Paddle, open **Transactions**: the transaction is completed and its custom data holds the purchase id.
+- [ ] With a webhook destination set up (tunnel or deployed site), check the delivery in the destination's logs shows a `200`. Replay it: the response says `duplicate: true` and the credits do not change.
+- [ ] Refund that transaction in Paddle (**Transactions**, open it, **Refund**). Once Paddle approves the refund, the credits drop by 10 (never below zero) and an admin notification appears.
+- [ ] Open the overlay and close it without paying. Nothing changes and no error shows.
+- [ ] Pay with the declined card. Paddle shows the error in the overlay and no credits are added.
+- [ ] As a second account, pledge on the wish, see the payout method, mark it sent; as the wisher, confirm it received. The jar fills.
 - [ ] As the wisher, post a thank-you note on the granted wish. Credits go up by 1.
 - [ ] Report a wish from three different accounts. It disappears from Explore and shows in **Admin > Reports**. Restore it.
-- [ ] In **Admin > Users**, give a user +2 credits, then ban and unban them.
-- [ ] Resend an event from the Stripe webhook page. The response says `duplicate: true` and nothing is credited twice.
-- [ ] Try the declined card `4000 0000 0000 0002`. Checkout shows the error and nothing is recorded as paid.
-- [ ] Open the site on a phone. No page scrolls sideways.
+- [ ] In **Admin > Users**, give a user +2 credits, then ban and unban them. A banned user cannot start a checkout.
+- [ ] Open the site on a phone (375px wide). No page scrolls sideways and the Paddle overlay fits.
+- [ ] With Part 6 done, sign up with a fresh address. The confirm email arrives in the inbox (not spam) with the Wishpop design, from your `EMAIL_FROM` sender.
+- [ ] On the login page, click **Forgot password?**. The email is the reset one ("Reset your Wishpop password"), and its link signs you in and opens Settings at the password form.
+- [ ] Change your password in Settings. A "Your password was changed" email arrives.
+- [ ] Have a second account pledge a gift on your wish. You get a gift email with a button to the wish.
+- [ ] Click **Unsubscribe** in that gift email. The page says gift emails are off, the switch in Settings is off, and the next gift sends no email (the notification still shows in the app).
 
 Developers can also run `npm run test` and `npm run test:db` at any time.
 
@@ -132,33 +137,58 @@ Developers can also run `npm run test` and `npm run test:db` at any time.
 
 ## Part 5: Go live checklist
 
-- [ ] Stripe account activated (business details, bank account, identity verified).
-- [ ] Repeat Part 2 steps 2 to 8 in **live mode**: live API keys, Connect branding and countries, payment methods, payment method domain, and **both** webhook endpoints with their live signing secrets.
-- [ ] Replace the four Stripe variables in Vercel with the live values and redeploy.
-- [ ] Custom SMTP sender configured in Supabase.
-- [ ] Supabase project on a paid plan with backups (Point-in-Time Recovery recommended once money is flowing).
+- [ ] Live Paddle account created at https://vendors.paddle.com, business and payout details complete, identity verified.
+- [ ] Website approved by Paddle, and the credit packs confirmed as acceptable under its acceptable use policy (Part 2, step 7).
+- [ ] Repeat Part 2 steps 2 to 5 in the live account: live API key, live client-side token, default payment link on your approved domain, and a live notification destination with its own secret key.
+- [ ] Replace the three Paddle variables in Vercel with the live values (`pdl_live_apikey_...`, `live_...`, live `pdl_ntfset_...`) and redeploy. The setup banner flags a live key paired with a sandbox token.
+- [ ] Resend set up as in Part 6: domain verified, a DMARC record in place, and Supabase sending through Resend SMTP with the Wishpop templates.
+- [ ] A separate production Resend API key (Sending access) in Vercel's Production variables, different from the one on your laptop. The setup banner names `RESEND_API_KEY` or `EMAIL_FROM` if either is missing once live Paddle keys are in.
+- [ ] Supabase project on a paid plan with backups.
 - [ ] Terms of Service and Privacy Policy reviewed by a lawyer for every country you serve. The pages on the site are a starting draft only.
-- [ ] Decide your refund policy and how admins handle a reported wish that has already received gifts (refunds are done from the Stripe dashboard).
-- [ ] One real end-to-end test: a $1 credit pack and a small real gift, then refund both from Stripe.
+- [ ] Decide your refund policy for credit packs. Refunds are issued from the Paddle dashboard.
+- [ ] One real end-to-end test: buy the $3 pack with a real card, check the credits arrive, then refund it in Paddle and check the credits are taken back.
 
 ---
 
-## Launch payout countries
+## Part 6: Resend (email)
 
-Wishers in these countries can receive payouts:
+Wishpop sends two kinds of email, both through Resend:
 
-| Region | Countries |
-|---|---|
-| North America | United States, Canada |
-| Europe (non-EU) | United Kingdom, Switzerland, Norway, Iceland, Liechtenstein |
-| European Union | Austria, Belgium, Bulgaria, Croatia, Cyprus, Czech Republic, Denmark, Estonia, Finland, France, Germany, Greece, Hungary, Ireland, Italy, Latvia, Lithuania, Luxembourg, Malta, Netherlands, Poland, Portugal, Romania, Slovakia, Slovenia, Spain, Sweden |
+- **Account emails** (confirm your email, sign-in link, reset password) are sent by Supabase. You point Supabase at Resend's SMTP server and paste in the Wishpop templates.
+- **Wishpop emails** (password changed, gift updates) are sent by the app with the Resend API, using `RESEND_API_KEY` and `EMAIL_FROM`.
 
-Wishers anywhere else can sign up and grant, and they see a "coming soon to your country" message when they try to post.
+Without a key the app still works: Wishpop emails are printed to the server console instead of sent. That is the normal setup on your laptop.
 
-To add a country later:
+1. **[HUMAN] Create an account** at https://resend.com.
 
-1. Confirm with Stripe support that your platform (in its home country) can create connected accounts and send payouts there.
-2. Allow the country in **Settings > Connect > Onboarding options > Countries**.
-3. Add its two-letter code to `PAYOUT_COUNTRIES` in `src/lib/config.ts` and redeploy.
+2. **[HUMAN] Add and verify a domain you own** in **Resend > Domains** (https://resend.com/domains). A subdomain such as `mail.your-domain.com` works too and keeps your main domain's reputation separate.
+   - Resend shows a list of DNS records. Add every one of them at your domain provider: the SPF records and the DKIM record.
+   - Also add a DMARC record yourself, a TXT record at `_dmarc.your-domain.com` with the value `v=DMARC1; p=none;`. That starts in report-only mode, so it never blocks your mail. Gmail and Yahoo expect a DMARC record from bulk senders.
+   - Click **Verify** and wait until the domain shows **Verified**. DNS can take from a few minutes to a few hours.
 
-Countries outside Stripe's reach (for example Pakistan, Nigeria or Bangladesh) need a different payout partner such as Stripe Global Payouts, PayPal or Wise. That is planned as a later spec.
+3. **[HUMAN] Create an API key** in **Resend > API Keys** (https://resend.com/api-keys). Pick **Sending access**, which can only send email, and limit it to your domain if offered. Paste it into `RESEND_API_KEY`. Keys start with `re_` and are shown only once.
+
+4. **[HUMAN] Choose the sender** and put it in `EMAIL_FROM` as a name and an address on the verified domain, for example `Wishpop <hello@your-domain.com>`. The setup banner names the variable if it is missing the name or holds the key by mistake.
+
+5. **[HUMAN] Send Supabase's emails through Resend.** In Supabase open **Authentication > Emails > SMTP Settings** (some dashboards list **Emails** under **Notifications**) and turn on custom SMTP:
+   - Host: `smtp.resend.com`
+   - Port: `465`
+   - Username: `resend`
+   - Password: your Resend API key (the same kind of key as step 3)
+   - Sender email and sender name: the same as `EMAIL_FROM`, for example `hello@your-domain.com` and `Wishpop`
+
+6. **[HUMAN] Paste the Wishpop templates** in **Authentication > Emails > Templates**. Supabase only unlocks the subject and body once custom SMTP from step 5 is saved; before that the page shows "Set up custom SMTP to edit templates". Switch the body to **Source**, open each file in `supabase/templates/` in a text editor, copy all of it, and paste it over the body. Set the subject too:
+
+   | Supabase template | File | Subject |
+   |---|---|---|
+   | Confirm signup | `confirm-signup.html` | Confirm your Wishpop email |
+   | Magic Link | `magic-link.html` | Your Wishpop sign-in link |
+   | Reset Password | `reset-password.html` | Reset your Wishpop password |
+
+   Save each one. If you change a template in `src/emails/` later, run `npm run email:export` to regenerate these files and paste them again.
+
+   These templates link to `/auth/confirm` on your site, which shows a Continue button and checks the link on the server when it is tapped. So a link works on any phone or computer, and email apps that open links to scan them cannot use it up. Keep the redirect URLs from Part 1 step 4 in place: they tell Supabase which page to return to after the link is opened. Without them people still sign in, but land on the dashboard.
+
+7. **[HUMAN] Raise the email rate limit** in **Authentication > Rate Limits**. Supabase starts custom SMTP at a low hourly limit for sign-up and reset emails. Raise it to match your Resend plan.
+
+8. **Try it.** Sign up with a fresh address and check the confirm email arrives with the Wishpop design. Resend's **Emails** page lists every message it sent, with its delivery status.

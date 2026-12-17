@@ -1,7 +1,10 @@
+import { resolve } from "node:path";
 import { test, expect, scrollThrough } from "./fixtures";
 import { PUBLIC_ROUTES, PROTECTED_ROUTES } from "./routes";
+import { seedWishId } from "./supabase-admin";
 
-const DIR = "/private/tmp/claude-501/s/667727564555/scratchpad/screens";
+// Outside test-results/, which Playwright wipes at the start of every run.
+const DIR = resolve(process.env.SCREENSHOT_DIR ?? "screenshots");
 
 const SHOTS = [
   ...PUBLIC_ROUTES,
@@ -13,26 +16,18 @@ const SHOTS = [
 for (const shot of SHOTS) {
   test(`screenshot ${shot.name}`, async ({ page }, info) => {
     await page.goto(shot.path);
-    await page.waitForLoadState("networkidle");
+    await page.waitForLoadState("load");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await scrollThrough(page);
     await page.screenshot({ path: `${DIR}/${info.project.name}-${shot.name}.png`, fullPage: true });
   });
 }
 
-test("screenshot demo grant dialog", async ({ page }, info) => {
-  await page.goto("/wish/demo-1");
-  await page.getByRole("button", { name: /Pop this wish/ }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Got it" })).toBeInViewport();
-  await page.screenshot({ path: `${DIR}/${info.project.name}-wish-demo-dialog.png` });
-});
-
-test("screenshot grant validation error", async ({ page }, info) => {
-  await page.goto("/wish/demo-1");
-  await page.getByLabel("Custom amount in US dollars").fill("0.5");
-  await expect(page.getByText("The smallest gift is $1.00.")).toBeVisible();
-  await page.locator("aside").screenshot({ path: `${DIR}/${info.project.name}-wish-validation.png` });
+test("screenshot seeded wish signed out", async ({ page }, info) => {
+  await page.goto(`/wish/${seedWishId()}`);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await scrollThrough(page);
+  await page.screenshot({ path: `${DIR}/${info.project.name}-wish-seed.png`, fullPage: true });
 });
 
 test("screenshot mobile menu", async ({ page }, info) => {

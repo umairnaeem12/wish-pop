@@ -17,7 +17,7 @@ function wish(partial: Partial<Wish> & Pick<Wish, "id" | "title" | "story" | "ca
     thank_you_at: null,
     granted_at: null,
     created_at: ago(2),
-    owner: { display_name: "Sample wisher", avatar_url: null, payouts_enabled: true },
+    owner: { display_name: "Sample wisher", avatar_url: null },
     ...partial,
   };
 }
@@ -34,9 +34,9 @@ export const DEMO_WISHES: Wish[] = [
 ];
 
 const DEMO_1_SUPPORTERS: Supporter[] = [
-  { id: "s1", wish_id: "demo-1", amount_cents: 20000, message: "Go finish that course!", paid_at: ago(1), display_name: "Maya", avatar_url: null },
-  { id: "s2", wish_id: "demo-1", amount_cents: 10000, message: null, paid_at: ago(0.5), display_name: null, avatar_url: null },
-  { id: "s3", wish_id: "demo-1", amount_cents: 1000, message: "Small, but with love", paid_at: ago(0.1), display_name: "Tom", avatar_url: null },
+  { id: "s1", wish_id: "demo-1", amount_cents: 20000, message: "Go finish that course!", received_at: ago(1), display_name: "Maya", avatar_url: null },
+  { id: "s2", wish_id: "demo-1", amount_cents: 10000, message: null, received_at: ago(0.5), display_name: null, avatar_url: null },
+  { id: "s3", wish_id: "demo-1", amount_cents: 1000, message: "Small, but with love", received_at: ago(0.1), display_name: "Tom", avatar_url: null },
 ];
 
 const NAMES = ["Aisha", null, "Lukas", "Sofia", "Ben", null, "Priya"];
@@ -47,10 +47,13 @@ export const DEMO_SUPPORTERS: Supporter[] = [
   ...DEMO_WISHES.filter((w) => w.id !== "demo-1" && w.raised_cents > 0).flatMap((w, i) => {
     const first = Math.round(w.raised_cents * 0.6);
     return [
-      { id: `${w.id}-a`, wish_id: w.id, amount_cents: first, message: "Rooting for you!", paid_at: ago(1.5), display_name: NAMES[i % NAMES.length], avatar_url: null },
-      { id: `${w.id}-b`, wish_id: w.id, amount_cents: w.raised_cents - first, message: null, paid_at: ago(0.4), display_name: NAMES[(i + 3) % NAMES.length], avatar_url: null },
+      { id: `${w.id}-a`, wish_id: w.id, amount_cents: first, message: "Rooting for you!", received_at: ago(1.5), display_name: NAMES[i % NAMES.length], avatar_url: null },
+      { id: `${w.id}-b`, wish_id: w.id, amount_cents: w.raised_cents - first, message: null, received_at: ago(0.4), display_name: NAMES[(i + 3) % NAMES.length], avatar_url: null },
     ];
   }),
 ];
 
 for (const w of DEMO_WISHES) w.supporter_count = DEMO_SUPPORTERS.filter((s) => s.wish_id === w.id).length;
+
+// Promised or sent amounts on sample wishes, shown as "on the way" next to the jar.
+export const DEMO_HOLDS: Record<string, number> = { "demo-1": 5000, "demo-4": 2500 };

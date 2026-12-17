@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useActionState, useState } from "react";
-import { canReceivePayouts, countryName } from "@/lib/config";
 import { Button } from "@/components/ui/button";
 import { FormError, Input, Label, Textarea } from "@/components/ui/field";
 import { updateSettings, type SettingsState } from "./actions";
@@ -12,13 +11,11 @@ export function SettingsForm({
   displayName,
   country,
   bio,
-  countryLocked,
   next,
 }: {
   displayName: string;
   country: string | null;
   bio: string | null;
-  countryLocked: boolean;
   next: string | null;
 }) {
   const [state, action, pending] = useActionState<SettingsState, FormData>(updateSettings, null);
@@ -34,18 +31,10 @@ export function SettingsForm({
       </div>
 
       <div>
-        <Label htmlFor="country">Country</Label>
-        <CountryPicker id="country" name="country" required disabled={countryLocked} value={picked} onChange={setPicked} />
-        {countryLocked ? (
-          <p className="mt-2 text-sm text-ink-soft">
-            🔒 Your payout account with Stripe is registered in {countryName(country)}, and Stripe does not allow moving it to
-            another country. Contact support if you have moved.
-          </p>
-        ) : picked && !canReceivePayouts(picked) ? (
-          <p className="mt-2 rounded-2xl border-2 border-ink bg-sky/20 px-3 py-2 text-sm font-semibold">
-            🌍 Posting wishes is not open in {countryName(picked)} yet. You can still grant wishes.
-          </p>
-        ) : null}
+        <Label htmlFor="country" hint="Shown on wishes you post">
+          Country
+        </Label>
+        <CountryPicker id="country" name="country" required value={picked} onChange={setPicked} />
       </div>
 
       <div>

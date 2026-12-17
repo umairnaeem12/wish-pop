@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import clsx from "clsx";
 import { BuyCredits } from "@/components/credits/buy-credits";
-import { CreditCheckoutResult } from "@/components/credits/checkout-result";
 import { Poppy, Sparkle } from "@/components/poppy";
 import { ButtonLink } from "@/components/ui/button";
+import { timeAgo } from "@/components/wish/time-ago";
 import { getViewer } from "@/lib/auth";
-import { verifyCheckoutSession, type CheckoutOutcome } from "@/lib/fulfil";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { listCreditHistory } from "@/lib/data";
 
 export const metadata: Metadata = { title: "Wish credits" };
 
@@ -15,23 +16,13 @@ const WAYS_TO_EARN = [
   { emoji: "🛡️", title: "Why credits?", body: "A tiny price keeps out spam and fake wishes, so real ones get seen." },
 ];
 
-export default async function CreditsPage({ searchParams }: PageProps<"/credits">) {
-  const params = await searchParams;
-  const sessionId = typeof params.session_id === "string" ? params.session_id : null;
+export default async function CreditsPage() {
   const viewer = await getViewer();
-
-  let outcome: CheckoutOutcome | null = null;
-  let balance = viewer?.profile.credits ?? 0;
-  if (viewer && sessionId) {
-    outcome = await verifyCheckoutSession(sessionId, viewer.id);
-    const { data } = await createAdminClient().from("profiles").select("credits").eq("id", viewer.id).single();
-    balance = (data?.credits as number | undefined) ?? balance;
-  }
+  const balance = viewer?.profile.credits ?? 0;
+  const history = viewer ? await listCreditHistory(viewer.id, balance) : [];
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
-      {viewer && sessionId ? <CreditCheckoutResult outcome={outcome} balance={balance} /> : null}
-
       <header className="relative mb-10 flex flex-col items-center text-center">
         <Sparkle className="absolute left-[12%] top-0 hidden sm:block" size={28} color="var(--color-sky)" />
         <Sparkle className="absolute right-[14%] top-10 hidden sm:block" size={22} color="var(--color-bubblegum)" />
@@ -45,9 +36,51 @@ export default async function CreditsPage({ searchParams }: PageProps<"/credits"
             🎟️ You have {balance} {balance === 1 ? "credit" : "credits"}
           </p>
         ) : null}
+        {history.length > 0 ? (
+          <a href="#history" className="mt-3 text-sm font-bold underline decoration-2 underline-offset-4">
+            See where your credits came from
+          </a>
+        ) : null}
       </header>
 
       <BuyCredits signedIn={!!viewer} returnTo="/credits" />
+
+      {history.length > 0 ? (
+        <section id="history" className="mt-16 scroll-mt-28">
+          <h2 className="text-3xl font-bold">Your credit history</h2>
+          <p className="mt-2 text-ink-soft">Every credit you got or used, newest first.</p>
+          <ul className="mt-6 space-y-3" aria-label="Credit history">
+            {history.map((row) => (
+              <li key={row.id} className="sticker flex items-center gap-4 p-4">
+                <span
+                  className={clsx(
+                    "w-14 shrink-0 rounded-full border-2 border-ink py-1 text-center font-display text-lg font-bold",
+                    row.delta > 0 ? "bg-mint" : "bg-cloud",
+                  )}
+                >
+                  {row.delta > 0 ? `+${row.delta}` : `−${Math.abs(row.delta)}`}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold wrap-break-word">
+                    {row.wishId ? (
+                      <Link href={`/wish/${row.wishId}`} className="hover:underline">
+                        {row.label}
+                      </Link>
+                    ) : (
+                      row.label
+                    )}
+                  </p>
+                  <p className="text-xs font-semibold text-ink-soft">{timeAgo(row.created_at)}</p>
+                </div>
+                <p className="shrink-0 text-right text-xs font-semibold text-ink-soft">
+                  Balance
+                  <span className="block font-display text-lg font-bold text-ink">{row.balanceAfter}</span>
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section className="mt-16 grid gap-5 sm:grid-cols-3">
         {WAYS_TO_EARN.map((w) => (

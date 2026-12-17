@@ -1,42 +1,32 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { createClient } from "@/lib/supabase/browser";
+import { startTransition, useActionState, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { FormError, Label } from "@/components/ui/field";
 import { PasswordInput } from "@/components/ui/password-input";
+import { changePassword, type PasswordState } from "./password-actions";
 
 const MIN = 8;
 
 export function PasswordForm({ highlight }: { highlight: boolean }) {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    setSaved(false);
-    if (password.length < MIN) return setError(`Use at least ${MIN} characters.`);
-    if (password !== confirm) return setError("The two passwords don't match.");
-    setError("");
-    setBusy(true);
-    const { error: updateError } = await createClient().auth.updateUser({ password });
-    setBusy(false);
-    if (updateError) {
-      setError(
-        updateError.message.toLowerCase().includes("different")
-          ? "That's your current password. Pick a new one."
-          : updateError.message.toLowerCase().includes("weak")
-            ? "That password is too easy to guess. Try a longer one."
-            : "We couldn't save your password. Please try again.",
-      );
-      return;
+  const [state, action, busy] = useActionState<PasswordState, FormData>(async (prev, formData) => {
+    const result = await changePassword(prev, formData);
+    if (result?.ok) {
+      setPassword("");
+      setConfirm("");
     }
-    setPassword("");
-    setConfirm("");
-    setSaved(true);
+    return result;
+  }, null);
+  const error = state && !state.ok && !busy ? state.message : "";
+  const saved = Boolean(state?.ok) && !busy;
+
+  // Submitting by hand keeps React from resetting the controlled fields after the action.
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const formData = new FormData(e.currentTarget);
+    startTransition(() => action(formData));
   }
 
   return (
@@ -52,6 +42,7 @@ export function PasswordForm({ highlight }: { highlight: boolean }) {
         </Label>
         <PasswordInput
           id="new-password"
+          name="password"
           autoComplete="new-password"
           required
           minLength={MIN}
@@ -63,6 +54,7 @@ export function PasswordForm({ highlight }: { highlight: boolean }) {
         <Label htmlFor="confirm-password">Type it again</Label>
         <PasswordInput
           id="confirm-password"
+          name="confirm"
           autoComplete="new-password"
           required
           value={confirm}
@@ -72,7 +64,7 @@ export function PasswordForm({ highlight }: { highlight: boolean }) {
       <FormError>{error}</FormError>
       {saved ? (
         <p role="status" className="rounded-2xl border-3 border-ink bg-mint px-4 py-3 font-semibold">
-          ✅ Password saved. You can use it next time you log in.
+          ✅ {state?.message}
         </p>
       ) : null}
       <Button type="submit" variant="sky" disabled={busy}>

@@ -29,7 +29,7 @@ export function SiteFooter() {
           links={[
             ["/dashboard", "Dashboard"],
             ["/wishes/new", "Post a wish"],
-            ["/payouts", "Payouts"],
+            ["/payouts", "Tell granters where to send gifts"],
           ]}
         />
         <FooterCol
@@ -49,7 +49,7 @@ export function SiteFooter() {
         </FooterCol>
       </div>
       <p className="border-t-2 border-paper/15 px-4 py-5 text-center text-sm text-paper/60">
-        © {new Date().getFullYear()} Wishpop. Gifts on Wishpop are personal gifts, not tax-deductible donations.
+        © {new Date().getFullYear()} Wishpop. Gifts are sent directly between people and are not tax-deductible.
       </p>
     </footer>
   );

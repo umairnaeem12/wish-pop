@@ -24,6 +24,7 @@ const schema = z.object({
 export async function updateSettings(_prev: SettingsState, formData: FormData): Promise<SettingsState> {
   const viewer = await getViewer();
   if (!viewer) return { ok: false, message: "Please log in again." };
+  if (viewer.profile.is_banned) return { ok: false, message: "Your account is suspended, so you can't change your profile right now." };
 
   const parsed = schema.safeParse({
     display_name: formData.get("display_name") ?? "",
@@ -32,9 +33,7 @@ export async function updateSettings(_prev: SettingsState, formData: FormData): 
   });
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Please check the form." };
 
-  const { display_name, bio } = parsed.data;
-  // Stripe payout accounts are tied to one country, so it is locked once payouts exist.
-  const country = viewer.profile.stripe_account_id ? viewer.profile.country : parsed.data.country;
+  const { display_name, bio, country } = parsed.data;
 
   const { error } = await createAdminClient()
     .from("profiles")

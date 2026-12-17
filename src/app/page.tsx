@@ -7,19 +7,19 @@ import { Reveal } from "@/components/landing/reveal";
 import { SectionTitle } from "@/components/landing/section-title";
 import { listWishes, platformStats } from "@/lib/data";
 import { isSupabaseReady } from "@/lib/env";
-import { CREDIT_PACKS, PAYOUT_COUNTRIES } from "@/lib/config";
+import { CREDIT_PACKS } from "@/lib/config";
 import { formatUsd } from "@/lib/money";
 
 const STEPS = [
   { emoji: "✍️", title: "Post your wish", body: "Tell your story, set the amount and add a photo. Your first wish is on us.", color: "var(--color-sky)" },
   { emoji: "👀", title: "Get seen", body: "Your wish floats onto Explore, where kind people from around the world can find it.", color: "var(--color-sunny)" },
-  { emoji: "🎉", title: "Pop!", body: "Granters chip in or grant it all. The money lands straight in your payout account.", color: "var(--color-mint)" },
+  { emoji: "🎉", title: "Pop!", body: "Granters chip in or grant it all, sending it straight to you. Tap Received and watch your jar fill.", color: "var(--color-mint)" },
 ];
 
 const TRUST = [
-  { emoji: "💸", title: "Straight to the wisher", body: "Gifts are paid out through Stripe directly to the wisher's own account. Wishpop never holds the money." },
-  { emoji: "🪪", title: "Verified payouts", body: "Before a wish can receive gifts, Stripe checks the wisher's identity and bank details." },
-  { emoji: "🧾", title: "A fair 5% fee", body: "Granters see the wish amount, a 5% Wishpop fee and card processing as separate lines. The wisher gets every cent asked for." },
+  { emoji: "💸", title: "Straight to the wisher", body: "Granters send gifts directly to the wisher. Wishpop never holds the money and takes no fee on gifts." },
+  { emoji: "🔒", title: "Private payment details", body: "A wisher's payment details stay hidden. Only a granter who has promised a gift can see them." },
+  { emoji: "✅", title: "Counts when it lands", body: "A gift fills the jar only after the wisher taps Received. Missing gifts go to our team." },
   { emoji: "🚩", title: "Community watch", body: "Anyone can report a wish. Three reports hide it until our team takes a look." },
 ];
 
@@ -135,10 +135,26 @@ export default async function HomePage() {
               <span className="text-5xl" aria-hidden="true">🙋</span>
               <h2 className="mt-4 text-4xl font-bold">For wishers</h2>
               <ul className="mt-5 space-y-3 text-lg font-semibold">
-                <li>⭐ Your first wish is free, then from $1 for 3 wishes</li>
-                <li>⭐ Ask for exactly what you need, from $5 to $10,000</li>
-                <li>⭐ Gifts land in your own bank account via Stripe</li>
-                <li>⭐ Say thank you and get a free credit back</li>
+                <li className="flex gap-2">
+                  <span aria-hidden="true">⭐</span>
+                  <span>Your first wish is free, then packs from $3 for 10 wishes</span>
+                </li>
+                <li className="flex gap-2">
+                  <span aria-hidden="true">⭐</span>
+                  <span>Ask for exactly what you need, from $5 to $10,000</span>
+                </li>
+                <li className="flex gap-2">
+                  <span aria-hidden="true">⭐</span>
+                  <span>Receive gifts your way: PayPal, Wise, bank, Venmo, PIX, M-Pesa, GCash, UPI and more</span>
+                </li>
+                <li className="flex gap-2">
+                  <span aria-hidden="true">⭐</span>
+                  <span>Wishpop takes no fee on your gifts</span>
+                </li>
+                <li className="flex gap-2">
+                  <span aria-hidden="true">⭐</span>
+                  <span>Say thank you and get a free credit back</span>
+                </li>
               </ul>
               <ButtonLink href="/signup" variant="white" className="mt-8">
                 Start my wish
@@ -150,10 +166,22 @@ export default async function HomePage() {
               <span className="text-5xl" aria-hidden="true">🦸</span>
               <h2 className="mt-4 text-4xl font-bold">For granters</h2>
               <ul className="mt-5 space-y-3 text-lg font-semibold">
-                <li>⭐ Grant a whole wish or chip in from $1</li>
-                <li>⭐ Pay with card, Apple Pay, Google Pay or your local method</li>
-                <li>⭐ No account needed, give in one step</li>
-                <li>⭐ Give anonymously if you like</li>
+                <li className="flex gap-2">
+                  <span aria-hidden="true">⭐</span>
+                  <span>Grant a whole wish or chip in from $1</span>
+                </li>
+                <li className="flex gap-2">
+                  <span aria-hidden="true">⭐</span>
+                  <span>Send it directly through the wisher&apos;s own PayPal, Wise, bank or wallet</span>
+                </li>
+                <li className="flex gap-2">
+                  <span aria-hidden="true">⭐</span>
+                  <span>Give in any currency, with no Wishpop fee</span>
+                </li>
+                <li className="flex gap-2">
+                  <span aria-hidden="true">⭐</span>
+                  <span>Give anonymously if you like</span>
+                </li>
               </ul>
               <ButtonLink href="/explore" variant="white" className="mt-8">
                 Find a wish to pop
@@ -165,7 +193,8 @@ export default async function HomePage() {
 
       <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
         <SectionTitle kicker="Wish credits" title="Pennies to post, priceless to pop">
-          Credits keep Wishpop free of spam. Each wish uses one credit, and your first one is a gift from us.
+          Credits keep Wishpop free of spam and keep the lights on, so gifts stay fee free. Each wish uses one credit, and your
+          first one is a gift from us.
         </SectionTitle>
         <div className="mx-auto mt-12 grid max-w-4xl gap-6 sm:grid-cols-3">
           {CREDIT_PACKS.map((pack, i) => (
@@ -205,10 +234,14 @@ export default async function HomePage() {
           ))}
         </div>
         <p className="mt-8 text-center text-sm font-semibold text-ink-soft">
-          Wishers can receive payouts in {PAYOUT_COUNTRIES.length} countries today. Granters can give from anywhere.{" "}
-          <Link href="/how-it-works#countries" className="underline">
-            See the list
+          Anyone in any country can post a wish, and granters can give from anywhere.{" "}
+          <Link href="/how-it-works#get-paid" className="underline">
+            See where granters can send gifts
           </Link>
+        </p>
+        <p className="mx-auto mt-3 max-w-2xl text-center text-sm text-ink-soft">
+          Wishpop does not check, hold or guarantee gifts. Granters, please only send money through the methods shown on
+          Wishpop.
         </p>
       </section>
 

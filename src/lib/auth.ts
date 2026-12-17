@@ -40,6 +40,7 @@ export async function requireViewer(next: string) {
 
 export async function requireAdmin() {
   const viewer = await requireViewer("/admin");
-  if (!viewer.profile.is_admin) redirect("/");
+  // A suspended admin loses admin powers too.
+  if (!viewer.profile.is_admin || viewer.profile.is_banned) redirect("/");
   return viewer;
 }

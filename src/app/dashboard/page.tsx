@@ -6,9 +6,23 @@ import { ProgressJar } from "@/components/progress-jar";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { requireViewer } from "@/lib/auth";
-import { canReceivePayouts, categoryOf, countryName } from "@/lib/config";
+import { ConfirmGiftButtons, ReleasePledgeButton } from "@/components/gifts/confirm-gift-buttons";
+import { RefreshAt } from "@/components/gifts/countdown";
+import { UNDER_REVIEW } from "@/components/gifts/gift-card";
+import { CancelGiftButton, MarkSentForm } from "@/components/gifts/gift-controls";
+import { GiftStatusBadge, giftStatusOf } from "@/components/gifts/gift-status";
+import { MAX_PAYOUT_METHODS, PLEDGE_HOURS, categoryOf } from "@/lib/config";
 import { after } from "next/server";
-import { listMyGrants, listMyWishes, listNotifications, markNotificationsRead } from "@/lib/data";
+import {
+  countPayoutMethods,
+  listGiftsForMyWishes,
+  listMyGifts,
+  listMyWishes,
+  listNotifications,
+  markNotificationsRead,
+  type IncomingGift,
+  type MyGift,
+} from "@/lib/data";
 import { formatUsd } from "@/lib/money";
 import type { WishStatus } from "@/lib/types";
 
@@ -33,19 +47,31 @@ function timeAgo(iso: string) {
 export default async function DashboardPage() {
   const viewer = await requireViewer("/dashboard");
   const { profile } = viewer;
-  const [wishes, grants, notifications] = await Promise.all([
+  const [wishes, myGifts, incoming, notifications, payoutCount] = await Promise.all([
     listMyWishes(viewer.id),
-    listMyGrants(viewer.id),
+    listMyGifts(viewer.id),
+    listGiftsForMyWishes(viewer.id),
     listNotifications(viewer.id),
+    countPayoutMethods(viewer.id),
   ]);
   // Unread ones stay highlighted on this visit, then count as seen.
   if (notifications.some((n) => !n.read_at)) after(() => markNotificationsRead(viewer.id));
 
-  const givenCents = grants.reduce((sum, g) => sum + g.amount_cents, 0);
-  const countryOk = canReceivePayouts(profile.country);
+  const givenCents = myGifts.filter((g) => g.status === "received").reduce((sum, g) => sum + g.amount_cents, 0);
+  const hasLiveWish = wishes.some((w) => w.status === "live");
+  const waiting = incoming.filter((g) => giftStatusOf(g) !== "received").length;
+  // Gifts that need an answer come first, newest first within each group.
+  const order = { sent: 0, not_received: 1, pledged: 2, expired: 3, received: 4, cancelled: 5 } as const;
+  const sortedIncoming = [...incoming].sort(
+    (a, b) => order[giftStatusOf(a)] - order[giftStatusOf(b)] || Date.parse(b.created_at) - Date.parse(a.created_at),
+  );
+  // When the next open promise lapses, refresh so its badge and buttons catch up.
+  const deadlines = [...myGifts, ...incoming].filter((g) => giftStatusOf(g) === "pledged").map((g) => Date.parse(g.expires_at));
+  const nextDeadline = deadlines.length > 0 ? new Date(Math.min(...deadlines)).toISOString() : null;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
+      <RefreshAt at={nextDeadline} />
       <header className="flex flex-col items-start gap-5 sm:flex-row sm:items-center">
         <Poppy size={96} mood="happy" />
         <div className="flex-1">
@@ -67,9 +93,18 @@ export default async function DashboardPage() {
 
       {!profile.country ? (
         <Notice color="var(--color-sunny)" title="Where in the world are you?">
-          Add your country so we can tell you if you can post wishes and receive payouts.{" "}
+          Add your country so it can show on the wishes you post.{" "}
           <Link href="/settings?next=/dashboard" className="font-bold underline">
             Add my country
+          </Link>
+        </Notice>
+      ) : null}
+
+      {hasLiveWish && payoutCount === 0 ? (
+        <Notice color="var(--color-tangerine)" title="Tell granters where to send gifts">
+          Nobody can grant your live wishes until you tell granters how to pay you.{" "}
+          <Link href="/payouts" className="font-bold underline">
+            Add one now
           </Link>
         </Notice>
       ) : null}
@@ -81,13 +116,13 @@ export default async function DashboardPage() {
           </Link>
         </StatCard>
         <StatCard
-          color={profile.payouts_enabled ? "var(--color-mint)" : "var(--color-tangerine)"}
+          color={payoutCount ? "var(--color-mint)" : "var(--color-tangerine)"}
           emoji="💸"
-          label="Payouts"
-          value={profile.payouts_enabled ? "Ready" : !profile.country ? "Add country" : countryOk ? "Not ready" : "Coming soon"}
+          label="Payment methods"
+          value={`${payoutCount} of ${MAX_PAYOUT_METHODS}`}
         >
           <Link href="/payouts" className="font-bold underline decoration-2 underline-offset-4">
-            {profile.payouts_enabled ? "Manage" : countryOk ? "Set up now" : `Not yet in ${countryName(profile.country)}`}
+            {payoutCount ? "Manage" : "Add one"}
           </Link>
         </StatCard>
         <StatCard color="var(--color-bubblegum)" emoji="💝" label="You have given" value={formatUsd(givenCents, { compact: true })}>
@@ -95,6 +130,30 @@ export default async function DashboardPage() {
             Grant a wish
           </Link>
         </StatCard>
+      </section>
+
+      <section id="gifts" className="mt-12 scroll-mt-28" aria-labelledby="gifts-title">
+        <div className="flex flex-wrap items-baseline gap-3">
+          <h2 id="gifts-title" className="text-3xl font-bold">
+            Gifts for your wishes
+          </h2>
+          {waiting > 0 ? (
+            <span className="rounded-full border-2 border-ink bg-cherry px-2.5 text-sm font-extrabold text-paper">{waiting} to check</span>
+          ) : null}
+        </div>
+        <p className="mt-1 text-ink-soft">
+          Gifts go straight to your own PayPal, bank or wallet, never through Wishpop. When you can see the money there, tap
+          Received so it counts toward your wish.
+        </p>
+        {sortedIncoming.length === 0 ? (
+          <Empty>No gifts on the way yet. Share your wish so kind people can find it! 🎈</Empty>
+        ) : (
+          <ul className="mt-5 grid gap-4 md:grid-cols-2">
+            {sortedIncoming.map((g) => (
+              <IncomingGiftCard key={g.id} gift={g} suspended={profile.is_banned} />
+            ))}
+          </ul>
+        )}
       </section>
 
       <div className="mt-12 grid gap-10 lg:grid-cols-[1.6fr_1fr]">
@@ -146,36 +205,25 @@ export default async function DashboardPage() {
             </ul>
           )}
 
-          <h2 className="mt-12 text-3xl font-bold">Wishes I granted</h2>
-          {grants.length === 0 ? (
-            <Empty>
-              You have not granted a wish yet. Even $5 makes someone&apos;s day.{" "}
-              <Link href="/explore" className="font-bold underline">
-                Explore wishes
-              </Link>
-            </Empty>
-          ) : (
-            <ul className="mt-5 space-y-3">
-              {grants.map((g) => (
-                <li key={g.id} className="sticker flex items-center gap-3 p-4">
-                  <span className="text-2xl" aria-hidden="true">
-                    {categoryOf(g.wish?.category ?? "other").emoji}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    {g.wish ? (
-                      <Link href={`/wish/${g.wish.id}`} className="block truncate font-bold hover:underline">
-                        {g.wish.title}
-                      </Link>
-                    ) : (
-                      <span className="font-bold">A wish</span>
-                    )}
-                    <p className="text-sm text-ink-soft">{g.paid_at ? timeAgo(g.paid_at) : ""}</p>
-                  </div>
-                  <span className="font-display text-lg font-bold">{formatUsd(g.amount_cents, { compact: true })}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+          <section id="my-gifts" className="mt-12 scroll-mt-28" aria-labelledby="my-gifts-title">
+            <h2 id="my-gifts-title" className="text-3xl font-bold">
+              Gifts you are sending
+            </h2>
+            {myGifts.length === 0 ? (
+              <Empty>
+                You have not promised a gift yet. Even $5 makes someone&apos;s day.{" "}
+                <Link href="/explore" className="font-bold underline">
+                  Explore wishes
+                </Link>
+              </Empty>
+            ) : (
+              <ul className="mt-5 space-y-3">
+                {myGifts.map((g) => (
+                  <MyGiftRow key={g.id} gift={g} suspended={profile.is_banned} />
+                ))}
+              </ul>
+            )}
+          </section>
         </section>
 
         <aside>
@@ -214,6 +262,105 @@ export default async function DashboardPage() {
         </aside>
       </div>
     </div>
+  );
+}
+
+function IncomingGiftCard({ gift, suspended }: { gift: IncomingGift; suspended: boolean }) {
+  const status = giftStatusOf(gift);
+  const name = gift.granter?.display_name ?? "A kind stranger";
+  return (
+    <li className="sticker flex flex-col gap-3 p-5" data-gift-id={gift.id}>
+      <div className="flex flex-wrap items-center gap-2">
+        <GiftStatusBadge status={status} />
+        <span className="ml-auto text-sm text-ink-soft">{timeAgo(gift.sent_at ?? gift.created_at)}</span>
+      </div>
+      <p className="font-display text-3xl font-bold leading-none">{formatUsd(gift.amount_cents)}</p>
+      <p className="font-semibold">
+        From <span className="font-bold">{name}</span>
+        {gift.wish ? (
+          <>
+            {" "}for{" "}
+            <Link href={`/wish/${gift.wish.id}`} className="font-bold underline underline-offset-2">
+              {gift.wish.title}
+            </Link>
+          </>
+        ) : null}
+      </p>
+      {gift.reference ? (
+        <p className="break-words text-sm">
+          <span className="font-bold">Reference:</span> {gift.reference}
+        </p>
+      ) : null}
+      {gift.message ? <p className="break-words text-sm text-ink-soft">&ldquo;{gift.message}&rdquo;</p> : null}
+      <p className="text-sm font-semibold text-ink-soft">{incomingHint(status)}</p>
+      {status === "received" || status === "cancelled" || suspended ? null : (
+        <ConfirmGiftButtons grantId={gift.id} canDecline={status === "sent"} />
+      )}
+      {status === "pledged" && !suspended ? <ReleasePledgeButton grantId={gift.id} /> : null}
+    </li>
+  );
+}
+
+function incomingHint(status: ReturnType<typeof giftStatusOf>) {
+  switch (status) {
+    case "pledged":
+      return `They promised this gift and have ${PLEDGE_HOURS} hours to send it. If it already arrived, you can tap Received now. Not expecting it? Release the promise.`;
+    case "sent":
+      return "They say it is on its way. Check your account, then let us know.";
+    case "not_received":
+      return "You said it has not arrived. Our team is looking into it. If it turns up, tap Received.";
+    case "expired":
+      return "This promise lapsed before it was marked as sent. If the money arrived anyway, tap Received.";
+    case "received":
+      return "Confirmed and counted toward your wish. 🎉";
+    default:
+      return "";
+  }
+}
+
+function MyGiftRow({ gift, suspended }: { gift: MyGift; suspended: boolean }) {
+  const status = giftStatusOf(gift);
+  const open = status === "pledged" || status === "expired";
+  // Hidden and removed wishes 404 for granters, so the row is the only place to manage the gift.
+  const isPublic = gift.wish?.status === "live" || gift.wish?.status === "granted";
+  return (
+    <li className="sticker p-4" data-gift-id={gift.id}>
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-2xl" aria-hidden="true">
+          {categoryOf(gift.wish?.category ?? "other").emoji}
+        </span>
+        <div className="min-w-0 flex-1">
+          {gift.wish && isPublic ? (
+            <Link href={`/wish/${gift.wish.id}#grant`} className="block truncate font-bold hover:underline">
+              {gift.wish.title}
+            </Link>
+          ) : (
+            <span className="block truncate font-bold">{gift.wish?.title ?? "A wish"}</span>
+          )}
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink-soft">
+            <GiftStatusBadge status={status} />
+            <span>{timeAgo(gift.created_at)}</span>
+            {open && gift.wish && isPublic ? (
+              <Link href={`/wish/${gift.wish.id}#grant`} className="font-bold text-ink underline">
+                {status === "pledged" ? "Send it now" : "Open gift"}
+              </Link>
+            ) : null}
+          </div>
+        </div>
+        <span className="font-display text-lg font-bold">{formatUsd(gift.amount_cents, { compact: true })}</span>
+      </div>
+      {!isPublic && status !== "received" ? (
+        <p role="status" className="mt-3 rounded-2xl border-2 border-ink bg-tangerine/40 px-3 py-2 text-sm font-semibold">
+          🛡️ {UNDER_REVIEW}
+        </p>
+      ) : null}
+      {open && !suspended ? (
+        <div className="mt-3 space-y-3 border-t-2 border-dashed border-ink/30 pt-3">
+          <MarkSentForm grantId={gift.id} wishId={gift.wish_id} compact />
+          <CancelGiftButton grantId={gift.id} wishId={gift.wish_id} />
+        </div>
+      ) : null}
+    </li>
   );
 }
 

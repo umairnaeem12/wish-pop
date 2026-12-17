@@ -1,35 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatUsd, grantAmountProblem, grantBreakdown, percentRaised } from "../money";
-import { PLATFORM_FEE_RATE, PROCESSING } from "../config";
-
-// What Stripe actually keeps from a card charge, using the same estimate as the app.
-const stripeCut = (total: number) => total * PROCESSING.rate + PROCESSING.fixedCents;
-
-describe("grantBreakdown", () => {
-  it("charges a $50 grant as $50 + $2.50 fee + processing", () => {
-    const b = grantBreakdown(5000);
-    expect(b.amountCents).toBe(5000);
-    expect(b.feeCents).toBe(250);
-    expect(b.totalCents).toBe(b.amountCents + b.feeCents + b.processingCents);
-    // (5000 + 250 + 30) / (1 - 0.044) = 5523.01, rounded up.
-    expect(b.totalCents).toBe(5524);
-  });
-
-  it.each([100, 500, 999, 2500, 5000, 12345, 100000, 1000000])(
-    "leaves the wisher the full amount and the platform its full fee for %i cents",
-    (amount) => {
-      const b = grantBreakdown(amount);
-      const applicationFee = b.feeCents + b.processingCents;
-      const wisherGets = b.totalCents - applicationFee;
-      const platformNet = applicationFee - stripeCut(b.totalCents);
-
-      expect(wisherGets).toBe(amount);
-      expect(b.feeCents).toBe(Math.round(amount * PLATFORM_FEE_RATE));
-      expect(platformNet).toBeGreaterThanOrEqual(b.feeCents - 0.5);
-      expect(Number.isInteger(b.totalCents)).toBe(true);
-    },
-  );
-});
+import { formatUsd, grantAmountProblem, percentRaised } from "../money";
 
 describe("grantAmountProblem", () => {
   it("accepts the full remaining amount and normal partial gifts", () => {

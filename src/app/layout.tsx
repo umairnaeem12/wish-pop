@@ -21,7 +21,8 @@ export const viewport: Viewport = { themeColor: "#ffd23f" };
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${fredoka.variable} ${nunito.variable} h-full antialiased`}>
-      <body className="flex min-h-full flex-col">
+      {/* Extensions like Grammarly stamp attributes on body before hydration. */}
+      <body className="flex min-h-full flex-col" suppressHydrationWarning>
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-sunny focus:px-4 focus:py-2">
           Skip to content
         </a>

@@ -7,15 +7,19 @@ import { formatUsd, percentRaised } from "@/lib/money";
 export function ProgressJar({
   raised,
   goal,
+  pending = 0,
   size = "md",
   showLabels = true,
 }: {
   raised: number;
   goal: number;
+  // Promised or sent but not yet confirmed, drawn as a pale band after the confirmed fill.
+  pending?: number;
   size?: "sm" | "md" | "lg";
   showLabels?: boolean;
 }) {
   const pct = percentRaised(raised, goal);
+  const pendingPct = pending > 0 ? percentRaised(raised + pending, goal) : 0;
   const done = pct >= 100;
   const reduce = useReducedMotion();
   const height = size === "lg" ? "h-8" : size === "sm" ? "h-4" : "h-6";
@@ -30,8 +34,11 @@ export function ProgressJar({
         aria-valuenow={pct}
         aria-label={`${pct}% granted`}
       >
+        {pendingPct > pct ? (
+          <div className="jar-stripes absolute inset-y-0 left-0 rounded-full bg-sunny/70" style={{ width: `${pendingPct}%` }} aria-hidden="true" />
+        ) : null}
         <motion.div
-          className={clsx("jar-stripes h-full rounded-full border-r-3 border-ink", done ? "bg-mint" : "bg-bubblegum", !reduce && "animate-stripes")}
+          className={clsx("jar-stripes relative h-full rounded-full border-r-3 border-ink", done ? "bg-mint" : "bg-bubblegum", !reduce && "animate-stripes")}
           initial={{ width: reduce ? `${pct}%` : "0%" }}
           whileInView={{ width: `${Math.max(pct, pct > 0 ? 6 : 0)}%` }}
           viewport={{ once: true }}

@@ -34,7 +34,7 @@ export function UserMenu({ nav, viewer }: { nav: { href: string; label: string }
           { href: "/dashboard", label: viewer.unread ? `🏡 Dashboard (${viewer.unread} new)` : "🏡 Dashboard" },
           { href: "/wishes/new", label: "✨ Post a wish" },
           { href: "/credits", label: `🎟️ Credits (${viewer.credits})` },
-          { href: "/payouts", label: "💸 Payouts" },
+          { href: "/payouts", label: "💸 Tell granters where to send gifts" },
           { href: "/settings", label: "⚙️ Settings" },
           ...(viewer.isAdmin ? [{ href: "/admin", label: "🛡️ Admin" }] : []),
         ]

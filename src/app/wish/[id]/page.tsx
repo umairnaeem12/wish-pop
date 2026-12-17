@@ -3,9 +3,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getViewer } from "@/lib/auth";
-import { getWish, listSupporters } from "@/lib/data";
-import { isStripeReady, isSupabaseReady } from "@/lib/env";
-import { verifyCheckoutSession, type CheckoutOutcome } from "@/lib/fulfil";
+import { getWish, giftPayoutMethods, hasPayoutMethod, listMyGiftsOnWish, listSupporters, openHoldCents, type GiftPayoutMethod } from "@/lib/data";
+import { isSupabaseReady } from "@/lib/env";
 import { categoryOf, countryFlag, countryName } from "@/lib/config";
 import { formatUsd } from "@/lib/money";
 import { Avatar } from "@/components/avatar";
@@ -15,7 +14,7 @@ import { ConfettiOnMount } from "@/components/confetti";
 import { Poppy } from "@/components/poppy";
 import { ProgressJar } from "@/components/progress-jar";
 import { WishArt } from "@/components/wish-art";
-import { GrantPanel } from "@/components/wish/grant-panel";
+import { GrantPanel, giftAccess, giftsToShow, type GrantViewer } from "@/components/wish/grant-panel";
 import { ReportButton } from "@/components/wish/report-button";
 import { ShareButton } from "@/components/wish/share-button";
 import { SupportersList } from "@/components/wish/supporters-list";
@@ -41,47 +40,43 @@ export async function generateMetadata(props: PageProps<"/wish/[id]">): Promise<
 export default async function WishPage(props: PageProps<"/wish/[id]">) {
   const { id } = await props.params;
   const sp = await props.searchParams;
-  const sessionId = one(sp.session_id);
   const justPosted = one(sp.new) === "1";
-
-  // Confirm the payment with Stripe first so the numbers below already include it.
-  let outcome: CheckoutOutcome | null = null;
-  if (sessionId && isSupabaseReady && isStripeReady) {
-    const result = await verifyCheckoutSession(sessionId);
-    if (result?.kind === "grant" && result.wishId === id) outcome = result;
-  }
 
   const [wish, viewer] = await Promise.all([getWish(id), getViewer()]);
   if (!wish) notFound();
-  const supporters = await listSupporters(wish.id);
+  const isOwner = viewer?.id === wish.user_id;
+  const [supporters, heldCents, ownerReady, myGifts] = await Promise.all([
+    listSupporters(wish.id),
+    openHoldCents(wish.id),
+    hasPayoutMethod(wish.user_id),
+    viewer && !isOwner ? listMyGiftsOnWish(wish.id, viewer.id) : Promise.resolve([]),
+  ]);
+
+  const grantViewer: GrantViewer = !viewer ? "signed_out" : viewer.profile.is_banned ? "banned" : "ok";
+  const wishPublic = wish.status === "live" || wish.status === "granted";
+
+  // Payout details are fetched only for this viewer's own gift, and only when the database would hand them over.
+  const { shown, hasActivePledge } = giftsToShow(myGifts);
+  const withAccess = shown.find((g) => giftAccess(g, grantViewer, wishPublic) === "ok");
+  const methods: GiftPayoutMethod[] = viewer && withAccess ? await giftPayoutMethods(withAccess.id, viewer.id) : [];
 
   const cat = categoryOf(wish.category);
-  const isOwner = viewer?.id === wish.user_id;
   const remaining = Math.max(0, wish.amount_cents - wish.raised_cents);
+  const openCents = Math.max(0, remaining - heldCents);
   const ownerName = wish.owner?.display_name ?? "A wisher";
 
   let disabledReason: string | null = null;
   if (wish.status === "granted") disabledReason = "🎉 This wish has been fully popped. Thank you, granters!";
   else if (wish.status !== "live") disabledReason = "This wish is paused while our team takes a look.";
-  else if (isOwner) disabledReason = "This is your wish. Share it so kind people can find it!";
-  else if (!wish.owner?.payouts_enabled) disabledReason = `${ownerName} is still setting up payouts. Check back soon!`;
+  else if (!ownerReady) disabledReason = `${ownerName} is still adding their payment details. Check back soon!`;
   else if (remaining <= 0) disabledReason = "This wish is fully funded.";
+  else if (openCents <= 0) disabledReason = "Every dollar of this wish is promised right now. If a promise lapses, it opens up again, so check back soon.";
+
+  const showJump = !isOwner && (!disabledReason || shown.length > 0);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
-      {outcome?.status === "paid" ? (
-        <Banner color="bg-mint" emoji="🎉" title="You popped some magic!" confetti>
-          Your gift went through and the wisher has been told. Thank you for being wonderful.
-        </Banner>
-      ) : outcome?.status === "processing" ? (
-        <Banner color="bg-sky" emoji="⏳" title="Your gift is on its way">
-          Bank payments can take a few days to clear. We&apos;ll add it to this wish as soon as it does.
-        </Banner>
-      ) : outcome?.status === "failed" ? (
-        <Banner color="bg-cherry/30" emoji="😕" title="That payment didn't go through">
-          No money was taken. You can try again below.
-        </Banner>
-      ) : justPosted && isOwner ? (
+      {justPosted && isOwner ? (
         <Banner color="bg-sunny" emoji="✨" title="Your wish is live!" confetti>
           Share it with friends and family to help it get seen.
         </Banner>
@@ -143,9 +138,9 @@ export default async function WishPage(props: PageProps<"/wish/[id]">) {
               </p>
             </div>
             {/* On phones the grant panel sits below the story, so offer a jump to it. */}
-            {!disabledReason ? (
+            {showJump ? (
               <a href="#grant" className={buttonClass("pink", "md", "mt-5 w-full lg:hidden")}>
-                🎈 Grant this wish
+                {hasActivePledge ? "🎁 Send your gift" : shown.length > 0 ? "🎁 See your gift" : "🎈 Grant this wish"}
               </a>
             ) : null}
           </div>
@@ -182,13 +177,30 @@ export default async function WishPage(props: PageProps<"/wish/[id]">) {
         <aside id="grant" className="scroll-mt-24 lg:sticky lg:top-24 lg:self-start">
           <div className="sticker space-y-6 p-6">
             <div>
-              <ProgressJar raised={wish.raised_cents} goal={wish.amount_cents} size="lg" />
+              <ProgressJar raised={wish.raised_cents} goal={wish.amount_cents} pending={heldCents} size="lg" />
               <p className="mt-2 text-sm font-semibold text-ink-soft">
                 {wish.supporter_count === 1 ? "1 granter" : `${wish.supporter_count} granters`}
                 {remaining > 0 && wish.status === "live" ? ` · ${formatUsd(remaining, { compact: true })} to go` : ""}
               </p>
+              {heldCents > 0 && wish.status === "live" ? (
+                <p className="mt-1 text-sm font-bold" data-testid="on-the-way">
+                  🚚 + {formatUsd(heldCents, { compact: true })} on the way
+                </p>
+              ) : null}
             </div>
-            <GrantPanel wishId={wish.id} remainingCents={remaining} disabledReason={disabledReason} paymentsReady={isSupabaseReady && isStripeReady} />
+            {isOwner ? null : (
+              <GrantPanel
+                wishId={wish.id}
+                wishPublic={wishPublic}
+                ownerName={ownerName}
+                remainingCents={openCents}
+                disabledReason={disabledReason}
+                viewer={grantViewer}
+                gifts={myGifts}
+                methods={methods}
+                demo={!isSupabaseReady}
+              />
+            )}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-dashed border-ink/30 pt-4">
               <ShareButton title={wish.title} />
               {!isOwner ? <ReportButton wishId={wish.id} signedIn={!!viewer} /> : null}
@@ -201,21 +213,38 @@ export default async function WishPage(props: PageProps<"/wish/[id]">) {
                 <Poppy size={56} float={false} mood="wink" />
                 <h2 className="text-xl font-bold">Your wish</h2>
               </div>
-              {!wish.owner?.payouts_enabled ? (
+              {!ownerReady ? (
                 <div className="space-y-3">
-                  <p className="font-semibold">People can&apos;t grant this wish until your payouts are set up. It only takes a few minutes.</p>
+                  <p className="font-semibold">People can&apos;t grant this wish until you tell granters where to send gifts. It only takes a minute.</p>
                   <ButtonLink href="/payouts" variant="sunny" size="sm">
-                    💸 Set up payouts
+                    💸 Add payment details
                   </ButtonLink>
                 </div>
               ) : null}
+              {heldCents > 0 ? (
+                <p className="rounded-2xl border-2 border-ink bg-sunny/60 px-3 py-2 font-semibold">
+                  🎁 {formatUsd(heldCents)} is promised or on its way to you. Confirm each gift when it arrives.{" "}
+                  <Link href="/dashboard#gifts" className="font-bold underline">
+                    Confirm gifts
+                  </Link>
+                </p>
+              ) : null}
               {wish.status === "granted" && !wish.thank_you_note ? <ThankYouForm wishId={wish.id} /> : null}
               {wish.status === "granted" && wish.thank_you_note ? <p className="font-semibold">💌 Your thank-you note is live. Thank you for sharing it!</p> : null}
-              {wish.status === "live" && wish.owner?.payouts_enabled ? (
-                <p className="font-semibold">Tip: share your wish link in group chats. Wishes that get shared pop faster!</p>
+              {wish.status === "live" && ownerReady ? (
+                <>
+                  <p className="font-semibold">
+                    Visitors see a &ldquo;Grant this wish&rdquo; button here. You can&apos;t grant your own wish, so it stays hidden for
+                    you.
+                  </p>
+                  <p className="font-semibold">Tip: share your wish link in group chats. Wishes that get shared pop faster!</p>
+                </>
               ) : null}
-              <ButtonLink href="/dashboard" variant="white" size="sm">
-                Go to my dashboard
+              <p className="text-sm font-semibold text-ink-soft">
+                Granters send money straight to you using your payment details. Never ask anyone to pay you somewhere else.
+              </p>
+              <ButtonLink href="/dashboard#gifts" variant="white" size="sm">
+                Confirm gifts on my dashboard
               </ButtonLink>
             </div>
           ) : null}

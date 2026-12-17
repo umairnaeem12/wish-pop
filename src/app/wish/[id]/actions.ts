@@ -1,9 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { getViewer } from "@/lib/auth";
 import { isSupabaseReady } from "@/lib/env";
+import { deliverPendingEmails } from "@/lib/email/gift-emails";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { textField } from "@/lib/text-field";
 
@@ -46,6 +48,7 @@ export async function reportWishAction(_prev: ActionState, formData: FormData): 
     return { ok: false, message: "We couldn't send your report. Please try again." };
   }
 
+  after(deliverPendingEmails);
   revalidatePath("/explore");
   revalidatePath(`/wish/${parsed.data.wishId}`);
   return { ok: true, message: "Thanks for looking out! Our team will review this wish." };
@@ -79,7 +82,7 @@ export async function thankYouAction(_prev: ActionState, formData: FormData): Pr
     return { ok: false, message: "We couldn't save your note. Please try again." };
   }
 
-  revalidatePath(`/wish/${parsed.data.wishId}`);
-  revalidatePath("/dashboard");
+  // The bonus credit shows in the header, which lives in the root layout.
+  revalidatePath("/", "layout");
   return { ok: true, message: "Your thank-you is live, and a free credit is on its way to you! 🎟️" };
 }

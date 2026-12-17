@@ -12,7 +12,7 @@ test.describe("landing", () => {
     await expect(main.getByRole("link", { name: /Post a wish/ }).first()).toHaveAttribute("href", "/wishes/new");
     await expect(main.getByRole("link", { name: /Grant a wish/ }).first()).toHaveAttribute("href", "/explore");
     await expect(main.getByRole("link", { name: "Start my wish" })).toHaveAttribute("href", "/signup");
-    await expect(page.getByText("Demo mode: showing sample wishes")).toBeVisible();
+    await expect(page.getByText(/demo mode/i)).toHaveCount(0);
   });
 
   test("grant CTA goes to explore", async ({ page }) => {
@@ -28,27 +28,36 @@ test.describe("landing", () => {
   });
 
   test("latest wishes render and open the detail page", async ({ page }) => {
-    const fresh = page.getByRole("heading", { name: "Waiting for a little magic" });
-    await fresh.scrollIntoViewIfNeeded();
+    await page.getByRole("heading", { name: "Waiting for a little magic" }).scrollIntoViewIfNeeded();
     const cards = page.locator("main article");
-    await expect(cards).toHaveCount(6);
-    await expect(page.getByRole("link", { name: "A laptop so I can finish my nursing course" })).toBeVisible();
-    // Granted wishes stay off the landing feed.
-    await expect(page.getByRole("link", { name: "Winter coats for my three kids" })).toHaveCount(0);
-    await page.getByRole("link", { name: "A laptop so I can finish my nursing course" }).click();
-    await expect(page).toHaveURL(/\/wish\/demo-1$/);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("A laptop so I can finish my nursing course");
+    // Live data: at least the seeded wish, at most six.
+    await expect(cards.first()).toBeVisible();
+    expect(await cards.count()).toBeLessThanOrEqual(6);
+    const link = cards.first().getByRole("link").first();
+    const title = (await cards.first().getByRole("heading").first().innerText()).trim();
+    await link.click();
+    await expect(page).toHaveURL(/\/wish\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
   });
 
-  test("stats band, credit packs and trust section", async ({ page }) => {
-    await expect(page.getByText("wishes popped")).toBeVisible();
-    await expect(page.getByText("Sample numbers shown in demo mode.")).toBeVisible();
+  test("credit packs and trust section describe direct gifts", async ({ page }) => {
     await expect(page.getByRole("heading", { name: "Pennies to post, priceless to pop" })).toBeVisible();
-    for (const pack of ["3 wishes", "10 wishes", "20 wishes"]) {
+    for (const [name, pack] of [["Starter", "10 wishes"], ["Popular", "20 wishes"], ["Mega", "50 wishes"]]) {
+      await expect(page.locator("main").getByText(name, { exact: true })).toBeVisible();
       await expect(page.locator("main").getByText(pack, { exact: true })).toBeVisible();
     }
+    await expect(page.getByText("Your first wish is free, then packs from $3 for 10 wishes")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Kindness, with guard rails" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "A fair 5% fee" })).toBeVisible();
+    for (const h of ["Straight to the wisher", "Private payment details", "Counts when it lands", "Community watch"]) {
+      await expect(page.getByRole("heading", { name: h })).toBeVisible();
+    }
+    await expect(page.getByText("Wishpop takes no fee on your gifts")).toBeVisible();
+  });
+
+  test("where to send gifts link opens how it works at #get-paid", async ({ page }) => {
+    await page.getByRole("link", { name: "See where granters can send gifts" }).click();
+    await expect(page).toHaveURL(/\/how-it-works#get-paid$/);
+    await expect(page.getByRole("heading", { name: "Where granters can send gifts" })).toBeInViewport();
   });
 
   test("header nav works", async ({ page }, info) => {
@@ -82,7 +91,6 @@ test.describe("landing", () => {
 
   test("mobile header hides the Start free button behind the menu", async ({ page }, info) => {
     test.skip(!isMobile(info.project.name), "mobile only");
-    // Header CTAs live in the menu on phones.
     await expect(page.locator("header").getByRole("link", { name: "Log in", exact: true })).toBeHidden();
     await expect(page.locator("header").getByRole("link", { name: "Start free", exact: true })).toBeHidden({ timeout: 2000 });
   });
@@ -114,9 +122,9 @@ test.describe("landing", () => {
 
   test("footer columns are present", async ({ page }) => {
     const footer = page.locator("footer");
-    for (const label of ["Explore wishes", "How it works", "Credit packs", "Dashboard", "Post a wish", "Payouts", "Terms", "Privacy"]) {
+    for (const label of ["Explore wishes", "How it works", "Credit packs", "Dashboard", "Post a wish", "Tell granters where to send gifts", "Terms", "Privacy"]) {
       await expect(footer.getByRole("link", { name: label })).toBeVisible();
     }
-    await expect(footer).toContainText("not tax-deductible");
+    await expect(footer).toContainText("Every gift goes straight to the person who asked for it.");
   });
 });

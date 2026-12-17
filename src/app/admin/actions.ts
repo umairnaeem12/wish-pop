@@ -1,8 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
+import { deliverPendingEmails } from "@/lib/email/gift-emails";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { REPORTS_TO_HIDE } from "@/lib/config";
 
@@ -38,6 +40,7 @@ export async function hideWish(_prev: AdminActionResult, formData: FormData): Pr
   if (!id) return fail("That wish id looks wrong.");
   const { error } = await createAdminClient().from("wishes").update({ status: "hidden" }).eq("id", id);
   if (error) return fail("Could not hide the wish. Try again.", error);
+  after(deliverPendingEmails);
   revalidatePath(`/wish/${id}`);
   return done("Wish hidden.");
 }
@@ -71,6 +74,7 @@ export async function removeWish(_prev: AdminActionResult, formData: FormData): 
   if (!id) return fail("That wish id looks wrong.");
   const { error } = await createAdminClient().from("wishes").update({ status: "removed" }).eq("id", id);
   if (error) return fail("Could not remove the wish. Try again.", error);
+  after(deliverPendingEmails);
   const reportError = await resolveReports(id);
   if (reportError) return fail("Wish removed, but its reports could not be cleared.", reportError);
   revalidatePath(`/wish/${id}`);
@@ -90,6 +94,7 @@ export async function setBanned(_prev: AdminActionResult, formData: FormData): P
   if (error) return fail("Could not update the user. Try again.", error);
 
   if (banned) {
+    after(deliverPendingEmails);
     const { data, error: hideError } = await admin
       .from("wishes")
       .update({ status: "hidden" })
@@ -138,4 +143,27 @@ export async function adjustCredits(_prev: AdminActionResult, formData: FormData
       : fail("Could not adjust credits. Try again.", error);
   }
   return done(`${delta.data > 0 ? "Added" : "Removed"} ${Math.abs(delta.data)} ${Math.abs(delta.data) === 1 ? "credit" : "credits"}.`);
+}
+
+const outcomeSchema = z.enum(["received", "cancelled"]);
+
+// Counting a gift moves the wish total, so it runs through the same function as the wisher's confirmation.
+export async function resolveGift(_prev: AdminActionResult, formData: FormData): Promise<AdminActionResult> {
+  await requireAdmin();
+  const id = idFrom(formData);
+  if (!id) return fail("That gift id looks wrong.");
+  const outcome = outcomeSchema.safeParse(formData.get("outcome"));
+  if (!outcome.success) return fail("Pick received or cancelled.");
+
+  const { error } = await createAdminClient().rpc("admin_resolve_gift", { p_grant_id: id, p_outcome: outcome.data });
+  if (error) {
+    return error.message.includes("gift_not_open")
+      ? fail("This gift was already settled. Refresh to see the latest.")
+      : fail("Could not resolve the gift. Try again.", error);
+  }
+  after(deliverPendingEmails);
+  revalidatePath("/admin/gifts");
+  revalidatePath("/dashboard");
+  revalidatePath("/wish/[id]", "page");
+  return done(outcome.data === "received" ? "Counted as received." : "Gift cancelled.");
 }

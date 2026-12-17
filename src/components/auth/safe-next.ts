@@ -12,3 +12,18 @@ export function safeNext(next: string | null | undefined, fallback = "/dashboard
     return fallback;
   }
 }
+
+// Email links carry Supabase's RedirectTo, a full URL such as https://site/auth/callback?next=%2Fwishes%2Fnew.
+// Only a same-origin URL counts, and its inner next goes through safeNext like any other.
+export function nextFromRedirect(raw: string | null | undefined, origin: string, fallback = "/dashboard") {
+  if (!raw) return fallback;
+  if (raw.startsWith("/")) return safeNext(raw, fallback);
+  try {
+    const url = new URL(raw);
+    if (url.origin !== origin) return fallback;
+    if (url.pathname === "/auth/callback" || url.pathname === "/auth/confirm") return safeNext(url.searchParams.get("next"), fallback);
+    return safeNext(url.pathname + url.search, fallback);
+  } catch {
+    return fallback;
+  }
+}

@@ -108,3 +108,48 @@ New tables: `profiles`, `wishes`, `grants`, `credit_purchases`, `credit_ledger`,
 8. A third distinct report hides the wish from Explore and shows it in the admin queue.
 9. A non-admin opening `/admin` is redirected away.
 10. Every page renders on a 375px wide screen with no horizontal scroll.
+
+## Amendment (2026-12-16): direct gifts and Paddle credits
+
+Stripe does not onboard businesses based in Pakistan, where Wishpop is run from, so Stripe Connect cannot be the money flow at launch. Wishpop no longer moves gift money. Granters pay wishers directly, and Wishpop earns from credit packs sold through Paddle (merchant of record). The Stripe Connect version is preserved at git tag `stripe-connect-baseline` for when a supported entity exists.
+
+These supersede the matching parts above:
+
+- **Summary (revised)** - Granters send money straight to the wisher through the wisher's own payout methods. Wishpop never holds gift money and takes no fee on gifts. Revenue comes from credit packs.
+- **Credits (revised)** - Packs are bought through a Paddle overlay checkout. A pack is credited only after Paddle confirms the transaction (webhook, or the server reading the transaction back from Paddle), never from the browser alone. Prices (revised 2026-12-16, no $1 pack because Paddle's fixed 50 cent fee would take half of it): $3 = 10, $5 = 20, $10 = 50.
+- **Payout methods (new)** - A wisher adds 1 to 5 ways to be paid: PayPal, Wise, Payoneer, bank transfer, JazzCash, Easypaisa, UPI, mobile money or other, each with a short label and free-text details (up to 500 characters). Details are never public: only the wisher, and a granter holding an open gift on one of the wisher's wishes, can see them.
+- **Posting (revised)** - Any country can post. Posting needs at least one payout method and one credit. The payout country list and the waitlist message are removed.
+- **Granting (revised)** - A signed-in granter picks an amount (same $1 minimum, maximum and remainder rules as before) and pledges it. The pledge holds that share of the wish for 48 hours and reveals the wisher's payout methods. The granter sends the money outside Wishpop in any currency, then marks it sent with an optional reference. The wisher confirms "Received" (the amount then counts toward the jar and the supporters list) or "Not received" (the gift goes to the admin queue and the granter is told). A pledge not marked sent within 48 hours expires and releases its share. Granters can cancel an unsent pledge. A granter cannot pledge on their own wish, cannot hold two open pledges on one wish, cannot hold more than 5 open pledges, and cannot pledge more than 10 times an hour.
+- **Fees (revised)** - No platform fee and no processing line on gifts. Whatever the granter's payment app charges is between the granter and that app.
+- **Trust (new)** - Every grant screen states that Wishpop does not hold, check or guarantee gifts, and that granters should only send money through the wisher's listed methods. Wishers are reminded never to ask for payment anywhere else.
+- **Moderation (revised)** - Admins see disputed gifts ("not received") and can resolve each as received (counts toward the wish) or cancelled.
+- **Payment methods (revised)** - Credit packs: whatever Paddle offers in the buyer's country (cards, PayPal, Apple Pay, Google Pay and local methods). Gifts: whatever the wisher lists.
+- **Naming (revised 2026-12-17)** - The payout methods page and its menu, footer and How it works entries are called "Tell granters where to send gifts". Individual entries are "payment methods" and their contents "payment details". The old name "Ways to get paid" suggested Wishpop pays wishers out, which it never does.
+- **Credit history (new 2026-12-17)** - The Credits page lists the signed-in user's credit changes, newest first: what happened, the change (+/-) and the balance after it, with posted wishes linked. The purchase notification says "Your N-credit pack is in" instead of "N wish credits are ready to use", which read like the balance, and links to that list. Notifications already sent are reworded by migration 0004.
+- **City field (revised 2026-12-17)** - The post form field is "City or town", with a note that the country comes from Settings. Typing another country's name shows a warning naming the country the wish will show, with a link to Settings. It never blocks posting.
+- **Payment methods worldwide (revised 2026-12-17)** - Wishpop campaigns run in many countries, so the payment method list covers the Americas, Europe and the UK, Africa and the Middle East, and Asia. Worldwide: PayPal, Wise, Payoneer, bank transfer, Western Union (cash pickup), mobile money and other. Americas: Venmo, Cash App, Zelle, Interac e-Transfer, PIX, SPEI, Mercado Pago, Nequi, Yape. Europe and UK: Revolut, Bizum, MB WAY, BLIK, Swish, Vipps MobilePay, TWINT. Africa and Middle East: M-Pesa, MTN MoMo, Airtel Money, Orange Money. Asia: JazzCash, Easypaisa, UPI, Paytm, bKash, Nagad, GCash, Maya, PayNow, DANA, OVO, GoPay, PromptPay, Alipay. Each local method lists the countries it is popular in. The picker opens on the methods popular in the wisher's profile country plus the worldwide ones, and "Show all payment methods" reveals the rest grouped by region. A saved method that is not in the short list still shows as picked. Any method can be added from any country.
+- **Out of scope (revised)** - Stripe Connect payouts (kept at the baseline tag), automatic checking that a gift really arrived, a tip to Wishpop on gifts, currency conversion of gift amounts.
+
+### API changes (revised)
+
+- `POST /api/checkout/credits` creates a Paddle transaction for a pack and returns its id for the overlay checkout.
+- `POST /api/checkout/credits/confirm` reads a transaction back from Paddle and runs the same idempotent fulfilment as the webhook.
+- `POST /api/paddle/webhook` receives Paddle notifications, verified with the `Paddle-Signature` header.
+- Removed: `/api/checkout/grant`, `/api/connect/*`, `/api/stripe/webhook`, `/checkout/return`.
+- Gifts and payout methods use Server Actions only.
+
+### Data changes (revised)
+
+`supabase/migrations/0006_more_payment_methods.sql` (2026-12-17) adds the new values to the `payout_kind` enum. No rows change.
+
+`supabase/migrations/0002_direct_gifts_paddle.sql`: new `payout_methods` table and `payout_kind` enum, `grants` rebuilt around the `gift_status` enum (`pledged`, `sent`, `received`, `not_received`, `expired`, `cancelled`), `credit_purchases.provider_ref` and `provider`, `stripe_events` renamed `payment_events`, `profiles.stripe_account_id` and `payouts_enabled` dropped. New server-only functions: `pledge_gift`, `gift_payout_methods`, `mark_gift_sent`, `cancel_gift`, `confirm_gift`, `apply_gift_received`, `admin_resolve_gift`, `expire_pledges`, `fail_credit_purchase`.
+
+### Acceptance criteria (revised)
+
+4. **(revised)** A user with no payout method cannot publish and is sent to add one first; a user in any country with a payout method and a credit can publish.
+5. **(revised)** Paying for the Popular pack in Paddle sandbox adds exactly 10 credits, even if Paddle delivers the webhook twice and the confirm endpoint also runs.
+6. **(revised)** A $50 pledge on a $50 wish blocks other pledges; marking it sent and the wisher confirming it makes the wish `granted` with $50 raised and one supporter.
+11. **(new)** A signed-out visitor, or a signed-in user without an open gift on the wish, never receives the wisher's payout details in any response.
+12. **(new)** A pledge older than 48 hours that was not marked sent no longer holds its share, and the next pledge can take it.
+13. **(new)** "Not received" puts the gift in the admin queue; resolving it as received counts it toward the wish exactly once.
+14. **(new)** A granter cannot pledge on their own wish.

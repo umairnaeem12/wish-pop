@@ -1,30 +1,18 @@
 import type { Metadata } from "next";
 import { BuyCredits } from "@/components/credits/buy-credits";
-import { CreditCheckoutResult } from "@/components/credits/checkout-result";
 import { Gate } from "@/components/post-wish/gate";
 import { PostWishForm } from "@/components/post-wish/post-wish-form";
 import { ButtonLink } from "@/components/ui/button";
 import { requireViewer } from "@/lib/auth";
-import { canReceivePayouts, countryFlag, countryName } from "@/lib/config";
-import { verifyCheckoutSession, type CheckoutOutcome } from "@/lib/fulfil";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { countPayoutMethods } from "@/lib/data";
 
 export const metadata: Metadata = { title: "Post a wish" };
 
-export default async function NewWishPage({ searchParams }: PageProps<"/wishes/new">) {
-  const params = await searchParams;
+export default async function NewWishPage() {
   const viewer = await requireViewer("/wishes/new");
   const { profile } = viewer;
-  const sessionId = typeof params.session_id === "string" ? params.session_id : null;
-
-  // Back from buying credits on this page: confirm with Stripe, then read the fresh balance.
-  let outcome: CheckoutOutcome | null = null;
-  let credits = profile.credits;
-  if (sessionId) {
-    outcome = await verifyCheckoutSession(sessionId, viewer.id);
-    const { data } = await createAdminClient().from("profiles").select("credits").eq("id", viewer.id).single();
-    credits = (data?.credits as number | undefined) ?? credits;
-  }
+  const credits = profile.credits;
+  const payoutMethods = await countPayoutMethods(viewer.id);
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14">
@@ -32,8 +20,6 @@ export default async function NewWishPage({ searchParams }: PageProps<"/wishes/n
         <h1 className="text-4xl font-bold sm:text-5xl">Post a wish ✨</h1>
         <p className="mt-2 text-lg text-ink-soft">Four quick steps. Kind people are waiting.</p>
       </header>
-
-      {sessionId ? <CreditCheckoutResult outcome={outcome} balance={credits} /> : null}
 
       {profile.is_banned ? (
         <Gate title="Your account is suspended" mood="sad" color="var(--color-cherry)">
@@ -48,37 +34,25 @@ export default async function NewWishPage({ searchParams }: PageProps<"/wishes/n
             </ButtonLink>
           }
         >
-          We need your country to check that gifts can reach you.
+          Your country shows on your wish so granters know where it is.
         </Gate>
-      ) : !canReceivePayouts(profile.country) ? (
+      ) : payoutMethods === 0 ? (
         <Gate
-          title={`Wishpop payouts are not available in ${countryFlag(profile.country)} ${countryName(profile.country)} yet`}
-          mood="sad"
+          title="First, how should people pay you?"
+          color="var(--color-sunny)"
           action={
-            <ButtonLink href="/explore" variant="sky" size="lg">
-              Grant a wish instead
+            <ButtonLink href="/payouts?next=/wishes/new" size="lg">
+              💸 Add payment details
             </ButtonLink>
           }
         >
-          We are opening more countries with Stripe. You are on the waitlist and we will tell you the moment posting opens
-          where you live.
-        </Gate>
-      ) : !profile.payouts_enabled ? (
-        <Gate
-          title="Set up payouts first"
-          action={
-            <ButtonLink href="/payouts" size="lg">
-              💸 Set up payouts
-            </ButtonLink>
-          }
-        >
-          It takes about 5 minutes and Stripe verifies your identity. That way every gift lands safely in your bank, and
-          granters can trust your wish.
+          Granters send money straight to you through PayPal, Wise, a bank, Venmo, PIX, M-Pesa, GCash and more. Add at least one way
+          and you will come right back here to post. Your details stay private until someone promises a gift.
         </Gate>
       ) : credits < 1 ? (
         <div className="space-y-6">
           <Gate title="You are out of wish credits" mood="wow" color="var(--color-sunny)">
-            Grab a pack and you will be right back here to post. Credits start at $1 for 3 wishes.
+            Grab a pack and you will be right back here to post. Packs start at $3 for 10 wishes.
           </Gate>
           <BuyCredits signedIn returnTo="/wishes/new" compact />
         </div>

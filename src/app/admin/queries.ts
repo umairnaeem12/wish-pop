@@ -1,6 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { WishStatus } from "@/lib/types";
+import type { Gift, GiftStatus, WishStatus } from "@/lib/types";
 
 export type AdminStats = {
   users: number;
@@ -13,16 +13,18 @@ export type AdminStats = {
   open_reports: number;
   credits_sold: number;
   credit_revenue_cents: number;
-  paid_grants: number;
-  grant_volume_cents: number;
-  fee_cents: number;
-  processing_cents: number;
+  gifts_received: number;
+  gift_volume_cents: number;
+  gifts_pending: number;
+  gifts_disputed: number;
 };
 
 export async function getStats(): Promise<AdminStats> {
   const { data, error } = await createAdminClient().rpc("admin_stats");
   if (error) throw new Error(`admin_stats: ${error.message}`);
-  return data as AdminStats;
+  // jsonb counts can arrive as strings, so coerce every value once here.
+  const raw = data as Record<keyof AdminStats, number | string>;
+  return Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, Number(v) || 0])) as AdminStats;
 }
 
 export type AdminWish = {
@@ -91,7 +93,7 @@ export type AdminUser = {
   display_name: string;
   country: string | null;
   credits: number;
-  payouts_enabled: boolean;
+  payout_methods: number;
   is_admin: boolean;
   is_banned: boolean;
   created_at: string;
@@ -102,7 +104,7 @@ export async function listUsers(search: string): Promise<AdminUser[]> {
   const admin = createAdminClient();
   let query = admin
     .from("profiles")
-    .select("id, display_name, country, credits, payouts_enabled, is_admin, is_banned, created_at")
+    .select("id, display_name, country, credits, is_admin, is_banned, created_at")
     .order("created_at", { ascending: false })
     .limit(100);
   if (search) query = query.ilike("display_name", `%${search.replace(/[%_\\]/g, "\\$&")}%`);
@@ -114,18 +116,29 @@ export async function listUsers(search: string): Promise<AdminUser[]> {
   const { data: authData } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
   authData?.users.forEach((u) => u.email && emails.set(u.id, u.email));
 
-  return (data ?? []).map((p) => ({ ...(p as Omit<AdminUser, "email">), email: emails.get(p.id as string) ?? null }));
+  const ids = (data ?? []).map((p) => p.id as string);
+  const counts = new Map<string, number>();
+  if (ids.length) {
+    const { data: methods, error: methodError } = await admin.from("payout_methods").select("user_id").in("user_id", ids);
+    if (methodError) throw new Error(`admin payout methods: ${methodError.message}`);
+    (methods ?? []).forEach((m) => counts.set(m.user_id as string, (counts.get(m.user_id as string) ?? 0) + 1));
+  }
+
+  return (data ?? []).map((p) => ({
+    ...(p as Omit<AdminUser, "email" | "payout_methods">),
+    payout_methods: counts.get(p.id as string) ?? 0,
+    email: emails.get(p.id as string) ?? null,
+  }));
 }
 
 export type AdminGrant = {
   id: string;
   amount_cents: number;
-  fee_cents: number;
-  processing_cents: number;
-  status: string;
+  status: GiftStatus;
   anonymous: boolean;
+  reference: string | null;
+  expires_at: string;
   created_at: string;
-  stripe_payment_intent_id: string | null;
   wish: { id: string; title: string } | null;
   granter: { display_name: string } | null;
 };
@@ -146,7 +159,7 @@ export async function listPayments(): Promise<{ grants: AdminGrant[]; purchases:
     admin
       .from("grants")
       .select(
-        "id, amount_cents, fee_cents, processing_cents, status, anonymous, created_at, stripe_payment_intent_id, wish:wishes(id, title), granter:profiles!grants_granter_id_fkey(display_name)",
+        "id, amount_cents, status, anonymous, reference, expires_at, created_at, wish:wishes(id, title), granter:profiles!grants_granter_id_fkey(display_name)",
       )
       .order("created_at", { ascending: false })
       .limit(50),
@@ -161,5 +174,29 @@ export async function listPayments(): Promise<{ grants: AdminGrant[]; purchases:
   return {
     grants: (grants.data ?? []) as unknown as AdminGrant[],
     purchases: (purchases.data ?? []) as unknown as AdminPurchase[],
+  };
+}
+
+export type QueueGift = Gift & {
+  wish: { id: string; title: string; owner: { display_name: string } | null } | null;
+  granter: { display_name: string } | null;
+};
+
+// Disputed gifts first, then open ones. Lapsed pledges hold nothing, so they are left out.
+export async function listGiftQueue(): Promise<{ disputed: QueueGift[]; open: QueueGift[] }> {
+  const { data, error } = await createAdminClient()
+    .from("grants")
+    .select(
+      "*, wish:wishes(id, title, owner:profiles!wishes_user_id_fkey(display_name)), granter:profiles!grants_granter_id_fkey(display_name)",
+    )
+    .in("status", ["not_received", "sent", "pledged"])
+    .order("created_at", { ascending: false })
+    .limit(300);
+  if (error) throw new Error(`admin gift queue: ${error.message}`);
+  const rows = (data ?? []) as unknown as QueueGift[];
+  const now = Date.now();
+  return {
+    disputed: rows.filter((g) => g.status === "not_received"),
+    open: rows.filter((g) => g.status === "sent" || (g.status === "pledged" && Date.parse(g.expires_at) > now)),
   };
 }

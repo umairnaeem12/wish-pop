@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { canReceivePayouts, COUNTRY_OPTIONS, countryFlag, countryName } from "@/lib/config";
+import { COUNTRY_OPTIONS, countryFlag, countryName } from "@/lib/config";
 
 // Cartoon country dropdown with search, replacing the browser's native menu.
 export function CountryPicker({
@@ -208,11 +208,6 @@ export function CountryPicker({
                         {countryFlag(c.code)}
                       </span>
                       <span className="flex-1 truncate">{c.name}</span>
-                      {canReceivePayouts(c.code) ? (
-                        <span className="rounded-full border-2 border-ink bg-mint px-2 text-[11px] font-extrabold" title="Wishers here can receive payouts">
-                          Payouts
-                        </span>
-                      ) : null}
                       {selected ? <Check size={18} strokeWidth={3} aria-hidden="true" /> : null}
                     </li>
                   );

@@ -1,39 +1,42 @@
 import type { ReactNode } from "react";
-import type { CheckoutOutcome } from "@/lib/fulfil";
 import { ConfettiOnMount } from "@/components/confetti";
 import { Poppy } from "@/components/poppy";
 
-// Banner for the page Stripe sends people back to after paying for credits.
-export function CreditCheckoutResult({ outcome: raw, balance }: { outcome: CheckoutOutcome | null; balance: number }) {
-  // A grant session pasted into this page is not a credit purchase.
-  const outcome = raw?.kind === "credits" ? raw : null;
-  if (!outcome) {
+export type PurchaseState =
+  | { kind: "confirming" }
+  | { kind: "credited"; credits: number }
+  | { kind: "delayed" }
+  | { kind: "failed"; message: string };
+
+// Shown above the packs once a Paddle checkout finishes.
+export function PurchaseBanner({ state }: { state: PurchaseState }) {
+  if (state.kind === "confirming") {
     return (
-      <Banner color="var(--color-cloud)" mood="wow" title="We could not find that payment">
-        If you were charged, your credits will appear within a minute. Refresh this page to check.
+      <Banner color="var(--color-sky)" mood="wink" title="Adding your credits...">
+        Paddle has your payment. Hang on a second while we pop the credits into your account.
       </Banner>
     );
   }
-  if (outcome.status === "paid") {
+  if (state.kind === "credited") {
     return (
       <>
         <ConfettiOnMount />
-        <Banner color="var(--color-mint)" mood="happy" title={outcome.credits ? `Woohoo! ${outcome.credits} credits added 🎉` : "Woohoo! Credits added 🎉"}>
-          You now have <strong>{balance}</strong> wish {balance === 1 ? "credit" : "credits"} ready to use.
+        <Banner color="var(--color-mint)" mood="happy" title={`Woohoo! ${state.credits} credits added 🎉`}>
+          They are ready to use right now. Go make a wish!
         </Banner>
       </>
     );
   }
-  if (outcome.status === "processing") {
+  if (state.kind === "delayed") {
     return (
-      <Banner color="var(--color-sunny)" mood="wink" title="Payment on its way">
-        Your bank is still confirming the payment. Credits land automatically as soon as it clears.
+      <Banner color="var(--color-sunny)" mood="wink" title="Payment received">
+        Your credits will appear in a minute or two. Refresh this page to check.
       </Banner>
     );
   }
   return (
-    <Banner color="var(--color-cherry)" mood="sad" title="That payment did not go through">
-      No money was taken. Pick a pack below to try again.
+    <Banner color="var(--color-cherry)" mood="sad" title="That did not go through">
+      {state.message}
     </Banner>
   );
 }
@@ -50,10 +53,10 @@ function Banner({
   children: ReactNode;
 }) {
   return (
-    <div role="status" className="sticker mb-8 flex items-center gap-4 p-5" style={{ backgroundColor: color }}>
-      <Poppy size={72} mood={mood} float={false} className="shrink-0" />
-      <div>
-        <p className="font-display text-xl font-bold">{title}</p>
+    <div role="status" aria-live="polite" className="sticker mb-8 flex items-center gap-3 p-4 sm:gap-4 sm:p-5" style={{ backgroundColor: color }}>
+      <Poppy size={64} mood={mood} float={false} className="shrink-0" />
+      <div className="min-w-0">
+        <p className="font-display text-lg font-bold sm:text-xl">{title}</p>
         <p className="mt-1 font-semibold">{children}</p>
       </div>
     </div>

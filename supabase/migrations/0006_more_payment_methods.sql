@@ -1,0 +1,34 @@
+-- Payment methods for wishers outside Pakistan (spec 001 amendment 2026-12-17).
+-- Enum values cannot be removed later, so hide unwanted ones in PAYOUT_KINDS instead.
+alter type public.payout_kind add value if not exists 'western_union';
+alter type public.payout_kind add value if not exists 'venmo';
+alter type public.payout_kind add value if not exists 'cashapp';
+alter type public.payout_kind add value if not exists 'zelle';
+alter type public.payout_kind add value if not exists 'interac';
+alter type public.payout_kind add value if not exists 'pix';
+alter type public.payout_kind add value if not exists 'spei';
+alter type public.payout_kind add value if not exists 'mercado_pago';
+alter type public.payout_kind add value if not exists 'nequi';
+alter type public.payout_kind add value if not exists 'yape';
+alter type public.payout_kind add value if not exists 'revolut';
+alter type public.payout_kind add value if not exists 'bizum';
+alter type public.payout_kind add value if not exists 'mbway';
+alter type public.payout_kind add value if not exists 'blik';
+alter type public.payout_kind add value if not exists 'swish';
+alter type public.payout_kind add value if not exists 'vipps_mobilepay';
+alter type public.payout_kind add value if not exists 'twint';
+alter type public.payout_kind add value if not exists 'mpesa';
+alter type public.payout_kind add value if not exists 'mtn_momo';
+alter type public.payout_kind add value if not exists 'airtel_money';
+alter type public.payout_kind add value if not exists 'orange_money';
+alter type public.payout_kind add value if not exists 'paytm';
+alter type public.payout_kind add value if not exists 'bkash';
+alter type public.payout_kind add value if not exists 'nagad';
+alter type public.payout_kind add value if not exists 'gcash';
+alter type public.payout_kind add value if not exists 'maya';
+alter type public.payout_kind add value if not exists 'paynow';
+alter type public.payout_kind add value if not exists 'dana';
+alter type public.payout_kind add value if not exists 'ovo';
+alter type public.payout_kind add value if not exists 'gopay';
+alter type public.payout_kind add value if not exists 'promptpay';
+alter type public.payout_kind add value if not exists 'alipay';

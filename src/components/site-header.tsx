@@ -29,7 +29,7 @@ export async function SiteHeader() {
       ) : null}
       {!isSupabaseReady && problems.length === 0 ? (
         <div className="border-b-3 border-ink bg-grape px-4 py-1.5 text-center text-xs font-bold text-paper">
-          Demo mode: showing sample wishes. Add your Supabase and Stripe keys to go live.
+          Demo mode: showing sample wishes. Add your Supabase keys to go live.
         </div>
       ) : null}
       <div className="mx-auto flex h-18 max-w-7xl items-center gap-4 px-4 sm:px-6">

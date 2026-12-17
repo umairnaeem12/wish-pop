@@ -1,9 +1,10 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getViewer } from "@/lib/auth";
-import { CATEGORIES, MAX_WISH_CENTS, MIN_WISH_CENTS, canReceivePayouts, type CategoryId } from "@/lib/config";
+import { CATEGORIES, MAX_WISH_CENTS, MIN_WISH_CENTS, type CategoryId } from "@/lib/config";
 import { SUPABASE_URL } from "@/lib/env";
 import { formatUsd } from "@/lib/money";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -35,6 +36,7 @@ const ERRORS: Record<string, string> = {
   no_credits: "You are out of credits. Grab a pack to post this wish.",
   banned: "Your account is suspended, so you cannot post wishes.",
   profile_not_found: "We could not find your profile. Please log out and back in.",
+  no_payout_method: "Add your payment details first, so granters know where to send gifts. No credit was used.",
 };
 
 export async function createWish(_prev: PostWishState, formData: FormData): Promise<PostWishState> {
@@ -43,8 +45,7 @@ export async function createWish(_prev: PostWishState, formData: FormData): Prom
   const { profile } = viewer;
 
   if (profile.is_banned) return { ok: false, message: ERRORS.banned };
-  if (!canReceivePayouts(profile.country)) return { ok: false, message: "Posting wishes is not open in your country yet." };
-  if (!profile.payouts_enabled) return { ok: false, message: "Set up payouts first so gifts can reach you." };
+  if (!profile.country) return { ok: false, message: "Add your country in Settings first, so it can show on your wish." };
   if (profile.credits < 1) return { ok: false, message: ERRORS.no_credits };
 
   const parsed = schema.safeParse({
@@ -81,5 +82,7 @@ export async function createWish(_prev: PostWishState, formData: FormData): Prom
     return { ok: false, message: known ? ERRORS[known] : "Your wish could not be posted. No credit was used. Please try again." };
   }
 
+  // The header credit count lives in the root layout, so refresh it with the spend.
+  revalidatePath("/", "layout");
   redirect(`/wish/${wishId as string}?new=1`);
 }

@@ -1,12 +1,13 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "motion/react";
 import { ImagePlus, Trash2 } from "lucide-react";
 import { useActionState, useRef, useState, type ChangeEvent } from "react";
 import { createWish, type PostWishState } from "@/app/wishes/new/actions";
-import { CATEGORIES, MAX_WISH_CENTS, MIN_WISH_CENTS, categoryOf, countryFlag, countryName, type CategoryId } from "@/lib/config";
+import { CATEGORIES, MAX_WISH_CENTS, MIN_WISH_CENTS, categoryOf, cityIsOtherCountry, countryFlag, countryName, type CategoryId } from "@/lib/config";
 import { formatUsd } from "@/lib/money";
 import { createClient } from "@/lib/supabase/browser";
 import { Button } from "@/components/ui/button";
@@ -105,6 +106,10 @@ export function PostWishForm({ userId, credits, country }: { userId: string; cre
       action={action}
       className="sticker overflow-hidden"
       noValidate
+      onSubmit={(e) => {
+        // Spending a credit only ever happens from the review step.
+        if (step < STEPS.length - 1) e.preventDefault();
+      }}
       onKeyDown={(e) => {
         // Enter moves to the next step instead of submitting half a wish.
         if (e.key === "Enter" && step < STEPS.length - 1 && !(e.target instanceof HTMLTextAreaElement)) {
@@ -262,14 +267,25 @@ export function PostWishForm({ userId, credits, country }: { userId: string; cre
                     />
                   </div>
                   <p className="mt-2 text-sm text-ink-soft">
-                    You receive the full amount. Granters pay the small Wishpop fee on top, so nothing comes out of your wish.
+                    Granters send money straight to you using your payment details. Wishpop takes no fee from gifts.
                   </p>
                 </div>
                 <div>
                   <Label htmlFor="wish-city" hint="Optional">
-                    Your city
+                    City or town
                   </Label>
-                  <Input id="wish-city" maxLength={80} value={city} onChange={(e) => setCity(e.target.value)} placeholder="Lisbon" className="max-w-xs" />
+                  <Input id="wish-city" maxLength={80} value={city} onChange={(e) => setCity(e.target.value)} placeholder="Lahore" className="max-w-xs" />
+                  <p className="mt-2 text-sm text-ink-soft">Just your city or town. Your country comes from your Settings.</p>
+                  {cityIsOtherCountry(city, country) ? (
+                    <p role="status" className="mt-2 rounded-2xl border-2 border-ink bg-tangerine/40 px-3 py-2 text-sm font-semibold">
+                      &ldquo;{city.trim()}&rdquo; is a country, not a city. Your wish will show {countryFlag(country)} {countryName(country)} as
+                      the country. If that is wrong, change it in{" "}
+                      <Link href="/settings" target="_blank" rel="noopener" className="underline">
+                        Settings
+                      </Link>{" "}
+                      (opens in a new tab) before you post.
+                    </p>
+                  ) : null}
                   <p className="mt-2 text-sm text-ink-soft">
                     Shown as {countryFlag(country)} {city ? `${city}, ` : ""}
                     {countryName(country)}
@@ -327,11 +343,12 @@ export function PostWishForm({ userId, credits, country }: { userId: string; cre
             <span />
           )}
           {step < STEPS.length - 1 ? (
-            <Button type="button" onClick={() => go(step + 1)} disabled={uploading}>
+            // Distinct keys stop React reusing this node as the submit button mid-click.
+            <Button key="next" type="button" onClick={() => go(step + 1)} disabled={uploading}>
               Next
             </Button>
           ) : (
-            <Button type="submit" size="lg" disabled={pending || uploading}>
+            <Button key="submit" type="submit" size="lg" disabled={pending || uploading}>
               {pending ? "Popping..." : "✨ Post my wish"}
             </Button>
           )}

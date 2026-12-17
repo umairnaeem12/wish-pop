@@ -1,4 +1,4 @@
-import { MIN_GRANT_CENTS, PLATFORM_FEE_RATE, PROCESSING } from "./config";
+import { MIN_GRANT_CENTS } from "./config";
 
 export function formatUsd(cents: number, opts: { compact?: boolean } = {}) {
   const dollars = cents / 100;
@@ -8,21 +8,6 @@ export function formatUsd(cents: number, opts: { compact?: boolean } = {}) {
     minimumFractionDigits: opts.compact && Number.isInteger(dollars) ? 0 : 2,
     maximumFractionDigits: 2,
   }).format(dollars);
-}
-
-export type GrantBreakdown = {
-  amountCents: number;
-  feeCents: number;
-  processingCents: number;
-  totalCents: number;
-};
-
-// Processing is grossed up so Stripe's cut comes out of it, leaving the 5% fee intact.
-export function grantBreakdown(amountCents: number): GrantBreakdown {
-  const feeCents = Math.round(amountCents * PLATFORM_FEE_RATE);
-  const base = amountCents + feeCents;
-  const totalCents = Math.ceil((base + PROCESSING.fixedCents) / (1 - PROCESSING.rate));
-  return { amountCents, feeCents, processingCents: totalCents - base, totalCents };
 }
 
 export function percentRaised(raised: number, goal: number) {
